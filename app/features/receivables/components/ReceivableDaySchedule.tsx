@@ -36,7 +36,7 @@ export function ReceivableDaySchedule({ date, name }: ReceivableDayScheduleProps
   }
 
   return (
-    <ul className="grid max-h-96 gap-2 overflow-y-auto">
+    <ul className="grid gap-2">
       {schedule.data.receivables.map((receivable) => (
         <li key={receivable.id}>
           <Link

@@ -1,4 +1,4 @@
-import { RETAINED_STATUS_CODE } from '~/features/catalog/defaults';
+import { CANCELLED_STATUS_CODE, RETAINED_STATUS_CODE } from '~/features/catalog/defaults';
 import { isCatalogOptionRef } from '~/features/catalog/type';
 import { isUuid } from '~/lib/uuid';
 
@@ -15,9 +15,14 @@ export const MAX_CUSTOMER_IMPORT_FILE_BYTES = 2 * 1024 * 1024;
 export const MAX_CONSULTATION_CONTENT_LENGTH = 1000;
 export const MAX_RETAIN_AMOUNT = 2_000_000_000;
 const refundConsultationPrefixLimit = '환불 2,000,000,000원 · '.length;
+const cancelConsultationPrefixLimit = '계약취소 · 환불예정 2,000,000,000원 · '.length;
 export const MAX_REFUND_REASON_LENGTH =
   MAX_CONSULTATION_CONTENT_LENGTH - refundConsultationPrefixLimit;
+export const MAX_CANCEL_REASON_LENGTH =
+  MAX_CONSULTATION_CONTENT_LENGTH - cancelConsultationPrefixLimit;
 export const MAX_INSTALLMENT_COUNT = 120;
+/// 조정 수임료 분납 행 번호. 회차 1–120과 겹치지 않는다.
+export const ADJUSTMENT_INSTALLMENT_SEQUENCE = 1_000;
 const promiseChangePrefixLimit = `${MAX_INSTALLMENT_COUNT}회차 납기 0000-00-00 -> 0000-00-00 / `
   .length;
 export const MAX_PROMISE_REASON_LENGTH = MAX_CONSULTATION_CONTENT_LENGTH - promiseChangePrefixLimit;
@@ -37,6 +42,20 @@ function splitPhone(digits: string, head: number, middle: number): string {
     return `${first}-${second}`;
   }
   return `${first}-${second}-${third}`;
+}
+
+export function maskCustomerPhone(value: string): string {
+  const digits = customerPhoneDigits(value);
+  if (digits.length >= MIN_CUSTOMER_PHONE_LENGTH) {
+    return formatCustomerPhone(digits);
+  }
+  if (digits.startsWith('02')) {
+    return splitPhone(digits, 2, 3);
+  }
+  if (digits.startsWith('0')) {
+    return splitPhone(digits, 3, 4);
+  }
+  return splitPhone(digits, 4, 4);
 }
 
 export function formatCustomerPhone(value: string): string {
@@ -70,6 +89,14 @@ export const customerSearchFieldLabels = {
 
 export function isRetainedStatus(code: string | null): boolean {
   return code === RETAINED_STATUS_CODE;
+}
+
+export function isCancelledStatus(code: string | null): boolean {
+  return code === CANCELLED_STATUS_CODE;
+}
+
+export function isLockedCustomerStatus(code: string | null): boolean {
+  return isRetainedStatus(code) || isCancelledStatus(code);
 }
 
 export type CustomerSummary = {
@@ -323,23 +350,35 @@ export type CustomerRetainFieldErrors = {
   contractedOn?: string;
   caseTypeId?: string;
   retainerFee?: string;
-  deposit?: string;
-  installmentCount?: string;
-  firstPaymentOn?: string;
 };
 
 export type CustomerRetainSubmission = {
   contractedOn: string;
   caseTypeId: string;
   retainerFee: string;
-  deposit: string;
-  installmentCount: string;
-  firstPaymentOn: string;
 };
 
 export type CustomerRetainResponse = {
   status?: CatalogOptionRef;
   fieldErrors?: CustomerRetainFieldErrors;
+  formError?: string;
+};
+
+export type ContractCancellationFieldErrors = {
+  cancelledOn?: string;
+  reason?: string;
+  expectedRefundAmount?: string;
+};
+
+export type ContractCancellationSubmission = {
+  cancelledOn: string;
+  reason: string;
+  expectedRefundAmount: string;
+};
+
+export type ContractCancellationResponse = {
+  status?: CatalogOptionRef;
+  fieldErrors?: ContractCancellationFieldErrors;
   formError?: string;
 };
 
@@ -609,14 +648,7 @@ export function isCustomerImportResponse(value: unknown): value is CustomerImpor
   return true;
 }
 
-const customerRetainErrorKeys = [
-  'contractedOn',
-  'caseTypeId',
-  'retainerFee',
-  'deposit',
-  'installmentCount',
-  'firstPaymentOn',
-] as const;
+const customerRetainErrorKeys = ['contractedOn', 'caseTypeId', 'retainerFee'] as const;
 
 function isCustomerRetainFieldErrors(value: unknown): value is CustomerRetainFieldErrors {
   if (!isRecord(value)) {
@@ -650,6 +682,46 @@ export function isCustomerRetainResponse(value: unknown): value is CustomerRetai
   return true;
 }
 
+const contractCancellationErrorKeys = ['cancelledOn', 'reason', 'expectedRefundAmount'] as const;
+
+function isContractCancellationFieldErrors(
+  value: unknown,
+): value is ContractCancellationFieldErrors {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return contractCancellationErrorKeys.every(
+    (key) => value[key] === undefined || typeof value[key] === 'string',
+  );
+}
+
+export function isContractCancellationSubmission(
+  value: unknown,
+): value is ContractCancellationSubmission {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return contractCancellationErrorKeys.every((key) => typeof value[key] === 'string');
+}
+
+export function isContractCancellationResponse(
+  value: unknown,
+): value is ContractCancellationResponse {
+  if (!isRecord(value)) {
+    return false;
+  }
+  if (value.status !== undefined && !isCatalogOptionRef(value.status)) {
+    return false;
+  }
+  if (value.formError !== undefined && typeof value.formError !== 'string') {
+    return false;
+  }
+  if (value.fieldErrors !== undefined && !isContractCancellationFieldErrors(value.fieldErrors)) {
+    return false;
+  }
+  return true;
+}
+
 export const INSTALLMENT_ALREADY_PAID_MESSAGE = '이미 완납된 회차입니다.';
 
 export const paymentMethodLabels = {
@@ -666,10 +738,13 @@ export function installmentScheduleLabel(installment: {
   if (installment.kind === 'DEPOSIT') {
     return '계약금';
   }
+  if (installment.kind === 'ADJUSTMENT') {
+    return '조정 수임료';
+  }
   return `${installment.sequence}회차`;
 }
 
-export type InstallmentKind = 'DEPOSIT' | 'INSTALLMENT';
+export type InstallmentKind = 'DEPOSIT' | 'INSTALLMENT' | 'ADJUSTMENT';
 
 export type InstallmentListItem = {
   id: string;
@@ -701,7 +776,7 @@ export type InstallmentPromiseResponse = {
 };
 
 function isInstallmentKind(value: unknown): value is InstallmentKind {
-  return value === 'DEPOSIT' || value === 'INSTALLMENT';
+  return value === 'DEPOSIT' || value === 'INSTALLMENT' || value === 'ADJUSTMENT';
 }
 
 function isInstallmentListItem(value: unknown): value is InstallmentListItem {

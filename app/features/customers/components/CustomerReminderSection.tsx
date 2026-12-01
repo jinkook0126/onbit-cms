@@ -116,7 +116,7 @@ export function CustomerReminderSection({
       <div className="grid gap-1">
         <h2 className="text-sm font-medium text-foreground">통화 예약/상담 알림</h2>
         <p className={sectionDescription}>
-          내가 담당하는 고객 중 다음 상담일이 오늘부터 3일 이내인 고객입니다.
+          권한 범위의 담당 고객 중 다음 상담일이 오늘부터 3일 이내인 고객입니다.
         </p>
       </div>
       {body}

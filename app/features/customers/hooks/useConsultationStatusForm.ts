@@ -6,7 +6,7 @@ import { useCatalogList } from '~/features/catalog/hooks/useCatalogList';
 import { requestCustomerStatusUpdate } from '~/features/customers/api/customerApi';
 import { customerQueryKeys, replaceCustomerDetail } from '~/features/customers/api/customerQuery';
 import { toOptionRefs } from '~/features/customers/catalogOption';
-import { isRetainedStatus } from '~/features/customers/type';
+import { isLockedCustomerStatus } from '~/features/customers/type';
 
 import type { CatalogOptionRef } from '~/features/catalog/type';
 import type { CustomerStatusSubmission } from '~/features/customers/type';
@@ -48,11 +48,11 @@ export function useConsultationStatusForm(
     },
   });
   const response = mutation.isError ? undefined : mutation.data;
-  const retained = isRetainedStatus(savedStatus.code);
-  const statusId = retained ? savedStatus.id : (draft ?? savedStatus.id);
+  const locked = isLockedCustomerStatus(savedStatus.code);
+  const statusId = locked ? savedStatus.id : (draft ?? savedStatus.id);
 
   function changeStatus(nextStatusId: string): void {
-    if (mutation.isPending || retained) {
+    if (mutation.isPending || locked) {
       return;
     }
     setDraft(nextStatusId === savedStatus.id ? null : nextStatusId);
@@ -62,7 +62,7 @@ export function useConsultationStatusForm(
     if (
       submitLock.current ||
       mutation.isPending ||
-      retained ||
+      locked ||
       draft === null ||
       draft === savedStatus.id
     ) {

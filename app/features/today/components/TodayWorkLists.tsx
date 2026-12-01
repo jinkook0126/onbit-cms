@@ -1,6 +1,5 @@
 import { Link, useNavigate } from 'react-router';
 
-import { Badge } from '~/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import {
   Table,
@@ -10,6 +9,7 @@ import {
   TableHeader,
   TableRow,
 } from '~/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
 import { installmentScheduleLabel } from '~/features/customers/type';
 import { todayDepositCategoryLabels } from '~/features/today/type';
 import { formatWon } from '~/lib/money';
@@ -29,7 +29,7 @@ type TodayWorkListsProps = {
   upcomingPayments: TodayUpcomingPayment[];
 };
 
-const workListCard = 'h-168 max-h-168 min-h-0 gap-0 py-0 shadow-none';
+const workListCard = 'h-auto max-h-168 min-h-0 gap-0 overflow-hidden py-0 shadow-none';
 const labelCell = 'h-auto px-4 py-3 text-left text-sm font-medium text-foreground';
 const valueCell = 'truncate px-4 py-3 text-left align-middle';
 const amountCell = 'px-4 py-3 text-right align-middle whitespace-nowrap tabular-nums';
@@ -224,26 +224,24 @@ function ScheduleList({
 }): JSX.Element {
   return (
     <Card className={workListCard}>
-      <CardHeader className="shrink-0 px-5 pt-5 pb-1">
+      <CardHeader className="shrink-0 px-5 pt-5 pb-3">
         <CardTitle>미납/납부 예정</CardTitle>
       </CardHeader>
-      <CardContent className="grid min-h-0 flex-1 grid-rows-2 gap-4 px-0 pb-4">
-        <div className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-2">
+      <CardContent className="flex min-h-0 flex-1 flex-col px-0 pb-4">
+        <Tabs defaultValue="overdue" className="min-h-0 flex-1">
           <div className="px-5">
-            <Badge variant="destructive">미납</Badge>
+            <TabsList>
+              <TabsTrigger value="overdue">미납 {overdueCustomers.length}</TabsTrigger>
+              <TabsTrigger value="upcoming">납부예정 {upcomingPayments.length}</TabsTrigger>
+            </TabsList>
           </div>
-          <div className="min-h-0 overflow-y-auto">
+          <TabsContent value="overdue" className="min-h-0 overflow-y-auto">
             <OverdueTable customers={overdueCustomers} />
-          </div>
-        </div>
-        <div className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-2">
-          <div className="px-5">
-            <Badge variant="secondary">납부예정</Badge>
-          </div>
-          <div className="min-h-0 overflow-y-auto">
+          </TabsContent>
+          <TabsContent value="upcoming" className="min-h-0 overflow-y-auto">
             <UpcomingTable payments={upcomingPayments} />
-          </div>
-        </div>
+          </TabsContent>
+        </Tabs>
       </CardContent>
     </Card>
   );
@@ -255,7 +253,7 @@ export function TodayWorkLists({
   upcomingPayments,
 }: TodayWorkListsProps): JSX.Element {
   return (
-    <section className="grid gap-5 lg:grid-cols-2">
+    <section className="grid items-start gap-5 lg:grid-cols-2">
       <h2 className="sr-only">입금과 납부 일정</h2>
       <DepositList deposits={deposits} />
       <ScheduleList overdueCustomers={overdueCustomers} upcomingPayments={upcomingPayments} />

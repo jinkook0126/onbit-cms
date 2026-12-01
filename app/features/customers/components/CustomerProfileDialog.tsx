@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { Button } from '~/components/ui/button';
 import {
@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '~/components/ui/dialog';
+import { GroupedAmountInput } from '~/components/ui/grouped-amount-input';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
 import {
@@ -20,11 +21,15 @@ import {
 } from '~/components/ui/select';
 import { CustomerNextContactField } from '~/features/customers/components/CustomerNextContactField';
 import { useCustomerProfileForm } from '~/features/customers/hooks/useCustomerProfileForm';
-import { MAX_CUSTOMER_NAME_LENGTH, MAX_CUSTOMER_PHONE_LENGTH } from '~/features/customers/type';
+import {
+  MAX_CUSTOMER_NAME_LENGTH,
+  customerPhoneDigits,
+  maskCustomerPhone,
+} from '~/features/customers/type';
 import { readQueryError } from '~/lib/formError';
 import { fieldLabel } from '~/lib/styles';
 
-import type { JSX, SubmitEvent } from 'react';
+import type { ChangeEvent, JSX, SubmitEvent } from 'react';
 import type { CustomerDetail } from '~/features/customers/type';
 
 type OutsideEvent = {
@@ -54,6 +59,23 @@ function FieldError({ id, message }: { id: string; message?: string }): JSX.Elem
   );
 }
 
+function phoneCaretPosition(masked: string, digitCount: number): number {
+  if (digitCount <= 0) {
+    return 0;
+  }
+  let seen = 0;
+  for (let index = 0; index < masked.length; index += 1) {
+    const character = masked[index] ?? '';
+    if (character >= '0' && character <= '9') {
+      seen += 1;
+      if (seen === digitCount) {
+        return index + 1;
+      }
+    }
+  }
+  return masked.length;
+}
+
 function CustomerProfileForm({
   mode,
   customer,
@@ -66,14 +88,34 @@ function CustomerProfileForm({
   onSubmittingChange: (submitting: boolean) => void;
 }): JSX.Element {
   const form = useCustomerProfileForm(mode, customer, onClose);
+  const phoneRef = useRef<HTMLInputElement>(null);
+  const phoneCaretDigits = useRef<number | null>(null);
+  const maskedPhone = maskCustomerPhone(form.phone);
   useEffect(() => {
     onSubmittingChange(form.isSubmitting);
   }, [form.isSubmitting, onSubmittingChange]);
+  useLayoutEffect(() => {
+    const input = phoneRef.current;
+    const digitCount = phoneCaretDigits.current;
+    if (input === null || digitCount === null || document.activeElement !== input) {
+      return;
+    }
+    const position = phoneCaretPosition(maskedPhone, digitCount);
+    input.setSelectionRange(position, position);
+    phoneCaretDigits.current = null;
+  }, [maskedPhone]);
   const idPrefix = mode === 'create' ? 'customer-create' : `customer-edit-${customer?.id ?? 'new'}`;
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>): void {
     event.preventDefault();
     form.submitProfile();
+  }
+
+  function handlePhoneChange(event: ChangeEvent<HTMLInputElement>): void {
+    const input = event.currentTarget;
+    const caret = input.selectionStart ?? input.value.length;
+    phoneCaretDigits.current = customerPhoneDigits(input.value.slice(0, caret)).length;
+    form.changePhone(event);
   }
 
   return (
@@ -101,18 +143,18 @@ function CustomerProfileForm({
             연락처
           </Label>
           <Input
+            ref={phoneRef}
             id={`${idPrefix}-phone`}
             name="phone"
             type="tel"
             inputMode="numeric"
-            value={form.phone}
-            maxLength={MAX_CUSTOMER_PHONE_LENGTH}
+            value={maskedPhone}
             autoComplete="tel"
-            placeholder="01012345678"
+            placeholder="010-0000-0000"
             disabled={form.isSubmitting}
             aria-invalid={form.fieldErrors?.phone ? true : undefined}
             aria-describedby={form.fieldErrors?.phone ? `${idPrefix}-phone-error` : undefined}
-            onChange={form.changePhone}
+            onChange={handlePhoneChange}
           />
           <FieldError id={`${idPrefix}-phone-error`} message={form.fieldErrors?.phone} />
         </div>
@@ -255,10 +297,9 @@ function CustomerProfileForm({
           <Label htmlFor={`${idPrefix}-retainer-fee`} className={fieldLabel}>
             총 수임료(원)
           </Label>
-          <Input
+          <GroupedAmountInput
             id={`${idPrefix}-retainer-fee`}
             name="retainerFee"
-            inputMode="numeric"
             value={form.retainerFee}
             placeholder="0"
             disabled={form.isSubmitting || !form.retainFieldsEnabled}

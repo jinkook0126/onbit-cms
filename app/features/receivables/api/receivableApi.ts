@@ -1,15 +1,21 @@
 import {
+  isReceivableAdjustmentResponse,
+  isReceivableRefundResponse,
   isReceivableCalendarResponse,
   isReceivableDetail,
   isReceivableInstallmentResponse,
   isReceivableListResponse,
-  isReceivablePlanResponse,
+  isReceivableScheduleAddResponse,
   isReceivableScheduleResponse,
   receivablePaymentFilterParam,
 } from '~/features/receivables/type';
 import { ApiError, apiClient } from '~/lib/apiClient';
 
 import type {
+  ReceivableAdjustmentResponse,
+  ReceivableAdjustmentSubmission,
+  ReceivableRefundResponse,
+  ReceivableRefundSubmission,
   ReceivableCalendarParams,
   ReceivableCalendarResponse,
   ReceivableDetail,
@@ -17,8 +23,8 @@ import type {
   ReceivableInstallmentSubmission,
   ReceivableListParams,
   ReceivableListResponse,
-  ReceivablePlanResponse,
-  ReceivablePlanSubmission,
+  ReceivableScheduleAddResponse,
+  ReceivableScheduleAddSubmission,
   ReceivableScheduleParams,
   ReceivableScheduleResponse,
 } from '~/features/receivables/type';
@@ -87,18 +93,59 @@ function receivableSchedulePath(params: ReceivableScheduleParams): string {
   return `${receivablesApiPath}/schedule?${search.toString()}`;
 }
 
-export async function requestReceivablePlan(
+export async function requestReceivableAdjustment(
   customerId: string,
-  submission: ReceivablePlanSubmission,
-): Promise<ReceivablePlanResponse> {
-  const result = await apiClient(`${receivablesApiPath}/${customerId}/plan`, {
+  submission: ReceivableAdjustmentSubmission,
+): Promise<ReceivableAdjustmentResponse> {
+  const result = await apiClient(`${receivablesApiPath}/${customerId}/adjustment`, {
     method: 'POST',
     body: submission,
   });
-  if (!isReceivablePlanResponse(result.body)) {
+  if (!isReceivableAdjustmentResponse(result.body)) {
     throw new ApiError(result.status, result.body);
   }
   return result.body;
+}
+
+export async function requestReceivableRefund(
+  customerId: string,
+  submission: ReceivableRefundSubmission,
+): Promise<ReceivableRefundResponse> {
+  const result = await apiClient(`${receivablesApiPath}/${customerId}/refund`, {
+    method: 'POST',
+    body: submission,
+  });
+  if (!isReceivableRefundResponse(result.body)) {
+    throw new ApiError(result.status, result.body);
+  }
+  return result.body;
+}
+
+export async function requestReceivableScheduleAdd(
+  customerId: string,
+  submission: ReceivableScheduleAddSubmission,
+): Promise<ReceivableScheduleAddResponse> {
+  const result = await apiClient(`${receivablesApiPath}/${customerId}/installments`, {
+    method: 'POST',
+    body: submission,
+  });
+  if (!isReceivableScheduleAddResponse(result.body)) {
+    throw new ApiError(result.status, result.body);
+  }
+  return result.body;
+}
+
+export async function requestReceivableInstallmentDelete(
+  customerId: string,
+  installmentId: string,
+): Promise<void> {
+  const result = await apiClient(
+    `${receivablesApiPath}/${customerId}/installments/${encodeURIComponent(installmentId)}`,
+    { method: 'DELETE' },
+  );
+  if (!result.ok) {
+    throw new ApiError(result.status, result.body);
+  }
 }
 
 export async function requestReceivableInstallment(

@@ -74,7 +74,8 @@ export function RetainCustomerButton({ customerId }: RetainCustomerButtonProps):
             <DrawerHeader>
               <DrawerTitle>수임 전환</DrawerTitle>
               <DrawerDescription className={sectionDescription}>
-                계약 정보를 입력하면 상담 상태가 수임으로 바뀝니다.
+                계약 정보를 입력하면 상담 상태가 수임으로 바뀝니다. 계약금과 분납 회차는 분납
+                상세에서 한 건씩 추가합니다.
               </DrawerDescription>
             </DrawerHeader>
             <div className="grid gap-4 overflow-y-auto px-4 pb-4">
@@ -141,61 +142,6 @@ export function RetainCustomerButton({ customerId }: RetainCustomerButtonProps):
                   </p>
                 ) : null}
               </div>
-              <div className="grid gap-2">
-                <Label htmlFor="retain-deposit" className={fieldLabel}>
-                  계약금
-                </Label>
-                <Input
-                  id="retain-deposit"
-                  name="deposit"
-                  inputMode="numeric"
-                  value={form.deposit}
-                  disabled={form.isSubmitting}
-                  autoComplete="off"
-                  aria-invalid={form.fieldErrors?.deposit ? true : undefined}
-                  aria-describedby={form.fieldErrors?.deposit ? 'retain-deposit-error' : undefined}
-                  onChange={form.changeDeposit}
-                />
-                {form.fieldErrors?.deposit ? (
-                  <p id="retain-deposit-error" className="text-sm text-destructive">
-                    {form.fieldErrors.deposit}
-                  </p>
-                ) : null}
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="retain-installment-count" className={fieldLabel}>
-                  분납회수
-                </Label>
-                <Input
-                  id="retain-installment-count"
-                  name="installmentCount"
-                  inputMode="numeric"
-                  value={form.installmentCount}
-                  disabled={form.isSubmitting}
-                  autoComplete="off"
-                  aria-invalid={form.fieldErrors?.installmentCount ? true : undefined}
-                  aria-describedby={
-                    form.fieldErrors?.installmentCount
-                      ? 'retain-installment-count-error'
-                      : undefined
-                  }
-                  onChange={form.changeInstallmentCount}
-                />
-                {form.fieldErrors?.installmentCount ? (
-                  <p id="retain-installment-count-error" className="text-sm text-destructive">
-                    {form.fieldErrors.installmentCount}
-                  </p>
-                ) : null}
-              </div>
-              <CustomerNextContactField
-                id="retain-first-payment"
-                label="첫 회차 납부일"
-                value={form.firstPaymentOn}
-                invalid={form.fieldErrors?.firstPaymentOn !== undefined}
-                message={form.fieldErrors?.firstPaymentOn}
-                disabled={form.isSubmitting}
-                onChange={form.changeFirstPaymentOn}
-              />
               {form.formError ? (
                 <p className="text-sm text-destructive" role="alert">
                   {form.formError}

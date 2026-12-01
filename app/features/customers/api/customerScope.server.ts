@@ -46,24 +46,68 @@ export async function resolveCustomerActor(
   };
 }
 
-export async function customerVisibilityWhere(
+export type VisibleAssigneeScope = 'COMPANY' | 'TEAM' | 'SELF';
+
+export async function visibleAssigneeScope(
   actor: Extract<CustomerActor, { status: 'ok' }>,
-): Promise<Prisma.CustomerWhereInput> {
+): Promise<VisibleAssigneeScope> {
   if (actor.role === 'COMPANY_ADMIN') {
-    return { companyId: actor.companyId };
+    return 'COMPANY';
+  }
+  const ledTeam = await prisma.team.findFirst({
+    where: { companyId: actor.companyId, leaderId: actor.userId },
+    select: { id: true },
+  });
+  if (!ledTeam) {
+    return 'SELF';
+  }
+  return 'TEAM';
+}
+
+export async function visibleAssigneeWhere(
+  actor: Extract<CustomerActor, { status: 'ok' }>,
+): Promise<Prisma.UserWhereInput> {
+  if (actor.role === 'COMPANY_ADMIN') {
+    return {
+      companyId: actor.companyId,
+      isActive: true,
+      OR: [{ role: 'EMPLOYEE' }, { id: actor.userId }],
+    };
   }
 
   const ledTeams = await prisma.team.findMany({
     where: { companyId: actor.companyId, leaderId: actor.userId },
     select: { id: true },
   });
-  if (ledTeams.length > 0) {
-    return {
-      companyId: actor.companyId,
-      OR: [{ assignee: { teamId: { in: ledTeams.map((team) => team.id) } } }, { assigneeId: null }],
-    };
+  if (ledTeams.length === 0) {
+    return { id: actor.userId, companyId: actor.companyId, isActive: true };
   }
-  return { companyId: actor.companyId, assigneeId: actor.userId };
+
+  return {
+    companyId: actor.companyId,
+    isActive: true,
+    OR: [
+      { role: 'EMPLOYEE', teamId: { in: ledTeams.map((team) => team.id) } },
+      { id: actor.userId },
+    ],
+  };
+}
+
+export async function customerVisibilityWhere(
+  actor: Extract<CustomerActor, { status: 'ok' }>,
+): Promise<Prisma.CustomerWhereInput> {
+  const [scope, assignees] = await Promise.all([
+    visibleAssigneeScope(actor),
+    visibleAssigneeWhere(actor),
+  ]);
+  const assigned = { assignee: { is: assignees } };
+  if (scope === 'SELF') {
+    return { companyId: actor.companyId, ...assigned };
+  }
+  return {
+    companyId: actor.companyId,
+    OR: [assigned, { assigneeId: null }],
+  };
 }
 
 export type AccessibleCustomer = {

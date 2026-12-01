@@ -26,8 +26,6 @@ import {
   parseCustomerSearchField,
   parseCustomerSortDirection,
   parseCustomerSortField,
-  seoulCalendarToday,
-  seoulMonthStart,
 } from '~/features/customers/type';
 import { readQueryError } from '~/lib/formError';
 import { pageAlert, pageSurface } from '~/lib/styles';
@@ -84,9 +82,8 @@ function readListParams(
   const sourceParam = searchParams.get('source');
   const fromRaw = searchParams.get('from');
   const toRaw = searchParams.get('to');
-  const useDefaultRange = fromRaw === null && toRaw === null;
-  const from = useDefaultRange ? seoulMonthStart() : parseCustomerDate(fromRaw);
-  const to = useDefaultRange ? seoulCalendarToday() : parseCustomerDate(toRaw);
+  const from = parseCustomerDate(fromRaw);
+  const to = parseCustomerDate(toRaw);
   const sortField = parseCustomerSortField(searchParams.get('sort'));
   const sortDirection = parseCustomerSortDirection(searchParams.get('order'));
   const view = parseCustomerListView(searchParams.get('view'));

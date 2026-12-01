@@ -5,6 +5,14 @@ import { useSearchParams } from 'react-router';
 import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '~/components/ui/select';
+import { Skeleton } from '~/components/ui/skeleton';
 import { MAX_CUSTOMER_KEYWORD_LENGTH } from '~/features/customers/type';
 import { ReceivableDaySchedule } from '~/features/receivables/components/ReceivableDaySchedule';
 import { ReceivableStatusBadge } from '~/features/receivables/components/ReceivableStatusBadge';
@@ -61,6 +69,104 @@ function formatScheduleTitle(date: Date): string {
   return `${date.getFullYear()}.${date.getMonth() + 1}.${date.getDate()} 납부 일정`;
 }
 
+function daysInMonth(month: Date): number {
+  return new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+}
+
+function formatMonthLabel(month: Date): string {
+  return `${month.getFullYear()}년 ${month.getMonth() + 1}월`;
+}
+
+function formatExpectedCaption(name: string): string {
+  const note = '예정, 연체, 완납 포함';
+  const trimmed = name.trim();
+  if (trimmed === '') {
+    return note;
+  }
+  return `${trimmed} · ${note}`;
+}
+
+function readDay(value: string, lastDay: number): number | null {
+  if (!/^\d+$/.test(value)) {
+    return null;
+  }
+  const day = Number(value);
+  if (day < 1 || day > lastDay) {
+    return null;
+  }
+  return day;
+}
+
+function sumExpectedAmount(days: ReceivableCalendarDay[], from: string, to: string): number {
+  return days.reduce((sum, day) => {
+    if (day.date < from || day.date > to) {
+      return sum;
+    }
+    return sum + day.totalAmount;
+  }, 0);
+}
+
+function ExpectedAmountValue({
+  pending,
+  failed,
+  amount,
+}: {
+  pending: boolean;
+  failed: boolean;
+  amount: number;
+}): JSX.Element {
+  if (pending) {
+    return <Skeleton className="h-8 w-40" />;
+  }
+  if (failed) {
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        납부 예상액을 불러오지 못했습니다.
+      </p>
+    );
+  }
+  return (
+    <p className="text-2xl leading-none font-semibold tracking-tight text-foreground tabular-nums">
+      {formatWon(amount)}
+    </p>
+  );
+}
+
+function DayBoundSelect({
+  id,
+  label,
+  value,
+  lastDay,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: number;
+  lastDay: number;
+  onChange: (value: string) => void;
+}): JSX.Element {
+  const days = Array.from({ length: lastDay }, (_, index) => index + 1);
+  return (
+    <div className="grid min-w-0 flex-1 gap-1.5">
+      <Label htmlFor={id} className={fieldLabel}>
+        {label}
+      </Label>
+      <Select value={String(value)} onValueChange={onChange}>
+        <SelectTrigger id={id} size="sm" className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {days.map((day) => (
+            <SelectItem key={day} value={String(day)}>
+              {day}일
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
 function isSameDay(left: Date, right: Date): boolean {
   return (
     left.getFullYear() === right.getFullYear() &&
@@ -94,8 +200,18 @@ export function ReceivableCalendarPanel(): JSX.Element {
   const keyword = searchParams.get('name') ?? '';
   const selected = parseCalendarDate(searchParams.get('date'));
   const [draftKeyword, setDraftKeyword] = useState(keyword);
-  const [month, setMonth] = useState<Date>(selected ?? new Date());
+  const initialMonth = selected ?? new Date();
+  const [month, setMonth] = useState<Date>(initialMonth);
+  const [startDay, setStartDay] = useState(1);
+  const [endDay, setEndDay] = useState(() => daysInMonth(initialMonth));
   const today = new Date();
+  const lastDay = daysInMonth(month);
+  const periodStart = Math.min(startDay, lastDay);
+  const periodEnd = Math.min(Math.max(endDay, periodStart), lastDay);
+  const periodFrom = formatCalendarDate(
+    new Date(month.getFullYear(), month.getMonth(), periodStart),
+  );
+  const periodTo = formatCalendarDate(new Date(month.getFullYear(), month.getMonth(), periodEnd));
   const cells = buildMonthCells(month);
   const calendar = useReceivableCalendar({ month: formatCalendarMonth(month), name: keyword });
   const days = new Map((calendar.data?.days ?? []).map((day) => [day.date, day]));
@@ -124,14 +240,42 @@ export function ReceivableCalendarPanel(): JSX.Element {
     });
   }
 
+  function applyMonth(next: Date): void {
+    setMonth(new Date(next.getFullYear(), next.getMonth(), 1));
+    setStartDay(1);
+    setEndDay(daysInMonth(next));
+  }
+
   function shiftMonth(offset: number): void {
-    setMonth(new Date(month.getFullYear(), month.getMonth() + offset, 1));
+    applyMonth(new Date(month.getFullYear(), month.getMonth() + offset, 1));
   }
 
   function showToday(): void {
     const current = new Date();
-    setMonth(new Date(current.getFullYear(), current.getMonth(), 1));
+    applyMonth(current);
     selectDate(current);
+  }
+
+  function changeStartDay(value: string): void {
+    const day = readDay(value, lastDay);
+    if (day === null) {
+      return;
+    }
+    setStartDay(day);
+    if (day > endDay) {
+      setEndDay(day);
+    }
+  }
+
+  function changeEndDay(value: string): void {
+    const day = readDay(value, lastDay);
+    if (day === null) {
+      return;
+    }
+    setEndDay(day);
+    if (day < startDay) {
+      setStartDay(day);
+    }
   }
 
   return (
@@ -156,7 +300,7 @@ export function ReceivableCalendarPanel(): JSX.Element {
           <Button type="submit">검색</Button>
         </form>
       </section>
-      <div className="grid items-stretch gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <section className={`${pageSurface} min-w-0 p-4`}>
           <div className="mb-4 flex items-center justify-between gap-3">
             <h2 className="text-base font-semibold text-foreground">
@@ -270,16 +414,49 @@ export function ReceivableCalendarPanel(): JSX.Element {
             </div>
           </div>
         </section>
-        <section className={`${pageSurface} grid min-h-80 content-start gap-3 p-5`}>
-          <h2 className="text-base font-semibold text-foreground">
-            {selected ? formatScheduleTitle(selected) : '납부 일정'}
-          </h2>
-          {selected ? (
-            <ReceivableDaySchedule date={formatCalendarDate(selected)} name={keyword} />
-          ) : (
-            <p className={sectionDescription}>날짜를 선택하면 납부 일정이 여기에 표시됩니다.</p>
-          )}
-        </section>
+        <div className="relative min-w-0">
+          <div className="flex flex-col gap-5 lg:absolute lg:inset-0 lg:overflow-hidden">
+            <section className={`${pageSurface} grid shrink-0 gap-3 p-4`}>
+              <h2 className="text-base font-semibold text-foreground">기간 내 납부 예상액</h2>
+              <p className="text-sm text-muted-foreground">{formatMonthLabel(month)}</p>
+              <div className="flex items-end gap-2">
+                <DayBoundSelect
+                  id="receivable-period-start"
+                  label="시작일"
+                  value={periodStart}
+                  lastDay={lastDay}
+                  onChange={changeStartDay}
+                />
+                <span className="pb-2 text-sm text-muted-foreground">~</span>
+                <DayBoundSelect
+                  id="receivable-period-end"
+                  label="종료일"
+                  value={periodEnd}
+                  lastDay={lastDay}
+                  onChange={changeEndDay}
+                />
+              </div>
+              <ExpectedAmountValue
+                pending={calendar.isPending}
+                failed={calendar.isError}
+                amount={sumExpectedAmount(calendar.data?.days ?? [], periodFrom, periodTo)}
+              />
+              <p className="text-sm text-muted-foreground">{formatExpectedCaption(keyword)}</p>
+            </section>
+            <section
+              className={`${pageSurface} grid min-h-0 shrink content-start gap-3 overflow-y-auto p-4 max-lg:max-h-80`}
+            >
+              <h2 className="text-base font-semibold text-foreground">
+                {selected ? formatScheduleTitle(selected) : '납부 일정'}
+              </h2>
+              {selected ? (
+                <ReceivableDaySchedule date={formatCalendarDate(selected)} name={keyword} />
+              ) : (
+                <p className={sectionDescription}>날짜를 선택하면 납부 일정이 여기에 표시됩니다.</p>
+              )}
+            </section>
+          </div>
+        </div>
       </div>
     </div>
   );

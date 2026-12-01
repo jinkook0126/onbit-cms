@@ -8,7 +8,7 @@ import {
   SelectValue,
 } from '~/components/ui/select';
 import { useConsultationStatusForm } from '~/features/customers/hooks/useConsultationStatusForm';
-import { isRetainedStatus } from '~/features/customers/type';
+import { isLockedCustomerStatus } from '~/features/customers/type';
 import { fieldLabel } from '~/lib/styles';
 
 import type { JSX, SubmitEvent } from 'react';
@@ -24,8 +24,8 @@ export function ConsultationStatusForm({
   status,
 }: ConsultationStatusFormProps): JSX.Element {
   const form = useConsultationStatusForm(customerId, status);
-  const retained = isRetainedStatus(status.code);
-  const editableStatuses = form.statusOptions.filter((item) => !isRetainedStatus(item.code));
+  const locked = isLockedCustomerStatus(status.code);
+  const editableStatuses = form.statusOptions.filter((item) => !isLockedCustomerStatus(item.code));
   const errorId = 'consultation-tab-status-error';
 
   function handleStatusChange(value: string): void {
@@ -47,7 +47,7 @@ export function ConsultationStatusForm({
         </Label>
         <Select
           value={form.statusId}
-          disabled={retained || form.isSubmitting}
+          disabled={locked || form.isSubmitting}
           onValueChange={handleStatusChange}
         >
           <SelectTrigger
@@ -64,14 +64,14 @@ export function ConsultationStatusForm({
                 {item.name}
               </SelectItem>
             ))}
-            {retained ? (
+            {locked ? (
               <SelectItem value={status.id} disabled>
                 {status.name}
               </SelectItem>
             ) : null}
           </SelectContent>
         </Select>
-        {retained ? null : (
+        {locked ? null : (
           <Button
             type="submit"
             disabled={!form.isDirty || form.isSubmitting}

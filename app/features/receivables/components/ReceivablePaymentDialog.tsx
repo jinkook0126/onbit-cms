@@ -7,7 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '~/components/ui/dialog';
-import { Input } from '~/components/ui/input';
+import { GroupedAmountInput } from '~/components/ui/grouped-amount-input';
 import { Label } from '~/components/ui/label';
 import {
   Select,
@@ -156,10 +156,9 @@ export function ReceivablePaymentDialog({
               <Label htmlFor="receivable-payment-amount" className={fieldLabel}>
                 입금액
               </Label>
-              <Input
+              <GroupedAmountInput
                 id="receivable-payment-amount"
                 name="amount"
-                inputMode="numeric"
                 value={form.amount}
                 disabled={form.isSubmitting}
                 autoComplete="off"

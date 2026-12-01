@@ -94,10 +94,24 @@ export type ReceivableCustomerSummary = {
   name: string;
   caseType: CatalogOptionRef;
   totalRetainer: number;
+  /// 계약서의 계약금. 실제 입금 누계와 다르다.
+  deposit: number;
   depositReceived: number;
   installmentReceived: number;
   remainingRetainer: number;
+  cancelled: boolean;
+  cancelledOn: string | null;
+  cancelReason: string | null;
+  expectedRefundAmount: number | null;
+  refundedAmount: number | null;
+  refundCompletedOn: string | null;
+  adjustedRetainerFee: number | null;
+  adjustmentPaidOn: string | null;
 };
+
+export function defaultAdjustedRetainer(totalRetainer: number, deposit: number): number {
+  return Math.max(totalRetainer - deposit, 0);
+}
 
 export type ReceivablePlanItem = {
   id: string;
@@ -170,8 +184,20 @@ function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
+function isNullableCount(value: unknown): value is number | null {
+  return value === null || isCount(value);
+}
+
 function isDateText(value: unknown): value is string {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
+function isNullableDateText(value: unknown): value is string | null {
+  return value === null || isDateText(value);
+}
+
+function isNullableText(value: unknown): value is string | null {
+  return value === null || typeof value === 'string';
 }
 
 export function isReceivableSearchField(value: string): value is ReceivableSearchField {
@@ -183,7 +209,7 @@ function isReceivableStatus(value: unknown): value is ReceivableStatus {
 }
 
 function isInstallmentKind(value: unknown): value is InstallmentKind {
-  return value === 'DEPOSIT' || value === 'INSTALLMENT';
+  return value === 'DEPOSIT' || value === 'INSTALLMENT' || value === 'ADJUSTMENT';
 }
 
 function isReceivableListItem(value: unknown): value is ReceivableListItem {
@@ -225,9 +251,18 @@ function isReceivableCustomerSummary(value: unknown): value is ReceivableCustome
     typeof value.name === 'string' &&
     isCatalogOptionRef(value.caseType) &&
     isCount(value.totalRetainer) &&
+    isCount(value.deposit) &&
     isCount(value.depositReceived) &&
     isCount(value.installmentReceived) &&
-    isCount(value.remainingRetainer)
+    isCount(value.remainingRetainer) &&
+    typeof value.cancelled === 'boolean' &&
+    isNullableDateText(value.cancelledOn) &&
+    isNullableText(value.cancelReason) &&
+    isNullableCount(value.expectedRefundAmount) &&
+    isNullableCount(value.refundedAmount) &&
+    isNullableDateText(value.refundCompletedOn) &&
+    isNullableCount(value.adjustedRetainerFee) &&
+    isNullableDateText(value.adjustmentPaidOn)
   );
 }
 
@@ -387,47 +422,69 @@ export function receivablePaymentFilterParam(status: ReceivablePaymentFilter): s
   return receivablePaymentFilterParams[status];
 }
 
-export type ReceivablePlanFieldErrors = {
-  deposit?: string;
-  installmentCount?: string;
-  paidOn?: string;
-  amount?: string;
+export type ReceivableScheduleAddFieldErrors = {
+  kind?: string;
+  promisedOn?: string;
+  scheduledAmount?: string;
 };
 
-export type ReceivablePlanSubmission = {
-  deposit: string;
-  installmentCount: string;
-  paidOn: string;
-  amount: string;
+export type ReceivableScheduleAddSubmission = {
+  kind: string;
+  promisedOn: string;
+  scheduledAmount: string;
 };
 
-export type ReceivablePlanResponse = {
+export type ReceivableScheduleAddResponse = {
   id?: string;
-  fieldErrors?: ReceivablePlanFieldErrors;
+  fieldErrors?: ReceivableScheduleAddFieldErrors;
   formError?: string;
 };
 
-const receivablePlanErrorKeys = ['amount', 'deposit', 'installmentCount', 'paidOn'] as const;
+const receivableScheduleAddErrorKeys = ['kind', 'promisedOn', 'scheduledAmount'] as const;
 
-function isReceivablePlanFieldErrors(value: unknown): value is ReceivablePlanFieldErrors {
+function isReceivableScheduleAddFieldErrors(
+  value: unknown,
+): value is ReceivableScheduleAddFieldErrors {
   if (!isRecord(value)) {
     return false;
   }
-  return receivablePlanErrorKeys.every(
+  return receivableScheduleAddErrorKeys.every(
     (key) => value[key] === undefined || typeof value[key] === 'string',
   );
 }
 
-export function isReceivablePlanSubmission(value: unknown): value is ReceivablePlanSubmission {
+export function isReceivableScheduleAddSubmission(
+  value: unknown,
+): value is ReceivableScheduleAddSubmission {
   if (!isRecord(value)) {
     return false;
   }
   return (
-    typeof value.deposit === 'string' &&
-    typeof value.installmentCount === 'string' &&
-    typeof value.paidOn === 'string' &&
-    typeof value.amount === 'string'
+    typeof value.kind === 'string' &&
+    typeof value.promisedOn === 'string' &&
+    typeof value.scheduledAmount === 'string'
   );
+}
+
+export function isReceivableScheduleAddResponse(
+  value: unknown,
+): value is ReceivableScheduleAddResponse {
+  if (!isRecord(value)) {
+    return false;
+  }
+  if (value.id !== undefined && typeof value.id !== 'string') {
+    return false;
+  }
+  if (value.formError !== undefined && typeof value.formError !== 'string') {
+    return false;
+  }
+  if (
+    value.fieldErrors !== undefined &&
+    !isReceivableScheduleAddFieldErrors(value.fieldErrors)
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export type ReceivableInstallmentFieldErrors = {
@@ -486,7 +543,47 @@ export function isReceivableInstallmentResponse(
   return true;
 }
 
-export function isReceivablePlanResponse(value: unknown): value is ReceivablePlanResponse {
+export type ReceivableAdjustmentFieldErrors = {
+  adjustedRetainerFee?: string;
+  paidOn?: string;
+};
+
+export type ReceivableAdjustmentSubmission = {
+  adjustedRetainerFee: string;
+  paidOn: string;
+};
+
+export type ReceivableAdjustmentResponse = {
+  id?: string;
+  fieldErrors?: ReceivableAdjustmentFieldErrors;
+  formError?: string;
+};
+
+const receivableAdjustmentErrorKeys = ['adjustedRetainerFee', 'paidOn'] as const;
+
+function isReceivableAdjustmentFieldErrors(
+  value: unknown,
+): value is ReceivableAdjustmentFieldErrors {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return receivableAdjustmentErrorKeys.every(
+    (key) => value[key] === undefined || typeof value[key] === 'string',
+  );
+}
+
+export function isReceivableAdjustmentSubmission(
+  value: unknown,
+): value is ReceivableAdjustmentSubmission {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return receivableAdjustmentErrorKeys.every((key) => typeof value[key] === 'string');
+}
+
+export function isReceivableAdjustmentResponse(
+  value: unknown,
+): value is ReceivableAdjustmentResponse {
   if (!isRecord(value)) {
     return false;
   }
@@ -496,7 +593,57 @@ export function isReceivablePlanResponse(value: unknown): value is ReceivablePla
   if (value.formError !== undefined && typeof value.formError !== 'string') {
     return false;
   }
-  if (value.fieldErrors !== undefined && !isReceivablePlanFieldErrors(value.fieldErrors)) {
+  if (value.fieldErrors !== undefined && !isReceivableAdjustmentFieldErrors(value.fieldErrors)) {
+    return false;
+  }
+  return true;
+}
+
+export type ReceivableRefundFieldErrors = {
+  refundedOn?: string;
+  amount?: string;
+};
+
+export type ReceivableRefundSubmission = {
+  refundedOn: string;
+  amount: string;
+};
+
+export type ReceivableRefundResponse = {
+  id?: string;
+  fieldErrors?: ReceivableRefundFieldErrors;
+  formError?: string;
+};
+
+const receivableRefundErrorKeys = ['refundedOn', 'amount'] as const;
+
+function isReceivableRefundFieldErrors(value: unknown): value is ReceivableRefundFieldErrors {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return receivableRefundErrorKeys.every(
+    (key) => value[key] === undefined || typeof value[key] === 'string',
+  );
+}
+
+export function isReceivableRefundSubmission(value: unknown): value is ReceivableRefundSubmission {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return receivableRefundErrorKeys.every((key) => typeof value[key] === 'string');
+}
+
+export function isReceivableRefundResponse(value: unknown): value is ReceivableRefundResponse {
+  if (!isRecord(value)) {
+    return false;
+  }
+  if (value.id !== undefined && typeof value.id !== 'string') {
+    return false;
+  }
+  if (value.formError !== undefined && typeof value.formError !== 'string') {
+    return false;
+  }
+  if (value.fieldErrors !== undefined && !isReceivableRefundFieldErrors(value.fieldErrors)) {
     return false;
   }
   return true;

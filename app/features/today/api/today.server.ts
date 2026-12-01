@@ -4,14 +4,19 @@ import {
 } from '~/features/customers/api/customerCatalog.server';
 import { formatContactDate, parseContactDate } from '~/features/customers/api/customerDates.server';
 import {
-  customerVisibilityWhere,
   resolveCustomerActor,
+  visibleAssigneeScope,
+  visibleAssigneeWhere,
 } from '~/features/customers/api/customerScope.server';
 import { prisma } from '~/lib/db.server';
 import { errorCodeLabel } from '~/lib/error.server';
+import { isUuid } from '~/lib/uuid.server';
 
 import type { CatalogOptionRef } from '~/features/catalog/type';
+import type { CustomerActor } from '~/features/customers/api/customerScope.server';
 import type {
+  TodayAssigneeOption,
+  TodayAssigneeScope,
   TodayDeposit,
   TodayOverdueCustomer,
   TodayUpcomingPayment,
@@ -23,15 +28,24 @@ const upcomingDaySpan = 3;
 export type TodayWorkQuery = {
   from: string;
   to: string;
+  assigneeId: string | null;
 };
+
+export type TodayAssigneesResult =
+  | { status: 'ok'; scope: TodayAssigneeScope; assignees: TodayAssigneeOption[] }
+  | { status: 'anonymous' }
+  | { status: 'forbidden' }
+  | { status: 'failed' };
 
 export type TodayWorkResult =
   | {
       status: 'ok';
       totalRetainer: number;
       receivedAmount: number;
+      refundedAmount: number;
       processedCount: number;
       retainedCount: number;
+      cancelledCount: number;
       retentionRate: number | null;
       overdueCustomerCount: number;
       deposits: TodayDeposit[];
@@ -40,6 +54,7 @@ export type TodayWorkResult =
     }
   | { status: 'anonymous' }
   | { status: 'forbidden' }
+  | { status: 'invalid' }
   | { status: 'not-found' }
   | { status: 'failed' };
 
@@ -98,6 +113,26 @@ async function readDeposits(
     });
   }
   return { amount, deposits };
+}
+
+async function readRefundedAmount(
+  visibility: Prisma.CustomerWhereInput,
+  period: { gte: Date; lte: Date },
+): Promise<number> {
+  const [caseRefunds, paymentRefunds] = await Promise.all([
+    prisma.customerCase.aggregate({
+      where: { refundCompletedOn: period, customer: visibility },
+      _sum: { refundedAmount: true },
+    }),
+    prisma.installmentRefund.aggregate({
+      where: {
+        refundedOn: period,
+        payment: { installment: { customerCase: { customer: visibility } } },
+      },
+      _sum: { amount: true },
+    }),
+  ]);
+  return (caseRefunds._sum.refundedAmount ?? 0) + (paymentRefunds._sum.amount ?? 0);
 }
 
 async function readSchedule(
@@ -184,6 +219,51 @@ async function readSchedule(
   return { overdueCustomers, upcomingPayments };
 }
 
+async function customerWhereForAssignee(
+  actor: Extract<CustomerActor, { status: 'ok' }>,
+  assigneeId: string | null,
+): Promise<Prisma.CustomerWhereInput | 'invalid'> {
+  const assignees = await visibleAssigneeWhere(actor);
+  if (assigneeId === null) {
+    return { assignee: assignees };
+  }
+  if (!isUuid(assigneeId)) {
+    return 'invalid';
+  }
+  const selected = await prisma.user.findFirst({
+    where: { AND: [{ id: assigneeId }, assignees] },
+    select: { id: true },
+  });
+  if (!selected) {
+    return 'invalid';
+  }
+  return { assigneeId: selected.id };
+}
+
+export async function readTodayAssignees(
+  request: Request,
+): Promise<{ result: TodayAssigneesResult; headers: Headers }> {
+  const { actor, headers } = await resolveCustomerActor(request);
+  if (actor.status !== 'ok') {
+    return { result: actor, headers };
+  }
+
+  try {
+    const [scope, assignees] = await Promise.all([
+      visibleAssigneeScope(actor),
+      prisma.user.findMany({
+        where: await visibleAssigneeWhere(actor),
+        select: { id: true, name: true },
+        orderBy: [{ name: 'asc' }, { createdAt: 'asc' }],
+      }),
+    ]);
+    return { result: { status: 'ok', scope, assignees }, headers };
+  } catch (error) {
+    console.error('조회 대상을 불러오지 못했습니다.', errorCodeLabel(error));
+    return { result: { status: 'failed' }, headers };
+  }
+}
+
 export async function readTodayWork(
   request: Request,
   query: TodayWorkQuery,
@@ -207,28 +287,38 @@ export async function readTodayWork(
     if (!company) {
       return { result: { status: 'not-found' }, headers };
     }
-    const visibility = await customerVisibilityWhere(actor);
+    const visibility = await customerWhereForAssignee(actor, query.assigneeId);
+    if (visibility === 'invalid') {
+      return { result: { status: 'invalid' }, headers };
+    }
     const period = { gte: fromDate, lte: toDate };
-    const [processedCount, retained, deposits, schedule] = await Promise.all([
-      prisma.customer.count({
-        where: { ...visibility, firstProcessedOn: period },
-      }),
-      prisma.customerCase.aggregate({
-        where: { contractedOn: period, customer: visibility },
-        _sum: { retainerFee: true },
-        _count: true,
-      }),
-      readDeposits(visibility, fromDate, toDate),
-      readSchedule(visibility, toDate),
-    ]);
+    const [processedCount, retained, cancelledCount, refundedAmount, deposits, schedule] =
+      await Promise.all([
+        prisma.customer.count({
+          where: { ...visibility, firstProcessedOn: period },
+        }),
+        prisma.customerCase.aggregate({
+          where: { contractedOn: period, customer: visibility },
+          _sum: { retainerFee: true },
+          _count: true,
+        }),
+        prisma.customerCase.count({
+          where: { cancelledOn: period, customer: visibility },
+        }),
+        readRefundedAmount(visibility, period),
+        readDeposits(visibility, fromDate, toDate),
+        readSchedule(visibility, toDate),
+      ]);
     const retainedCount = retained._count;
     return {
       result: {
         status: 'ok',
         totalRetainer: retained._sum.retainerFee ?? 0,
         receivedAmount: deposits.amount,
+        refundedAmount,
         processedCount,
         retainedCount,
+        cancelledCount,
         retentionRate: retentionRate(retainedCount, processedCount),
         overdueCustomerCount: schedule.overdueCustomers.length,
         deposits: deposits.deposits,

@@ -10,6 +10,7 @@ import {
   isCustomerFavoriteResponse,
   isCustomerImportResponse,
   isCustomerListResponse,
+  isContractCancellationResponse,
   isCustomerRetainResponse,
   isCustomerStatusResponse,
   isCustomerSummary,
@@ -22,6 +23,8 @@ import {
 import { ApiError, apiClient } from '~/lib/apiClient';
 
 import type {
+  ContractCancellationResponse,
+  ContractCancellationSubmission,
   ConsultationCreateResponse,
   ConsultationCreateSubmission,
   ConsultationListResponse,
@@ -125,9 +128,15 @@ export async function requestSetCustomerFavorite(
 }
 
 export async function requestCustomerReminders(
+  assigneeId: string,
   signal?: AbortSignal,
 ): Promise<CustomerReminderResponse> {
-  const result = await apiClient(customerRemindersApiPath, { signal });
+  const search = new URLSearchParams();
+  if (assigneeId !== '') {
+    search.set('assignee', assigneeId);
+  }
+  const query = search.size === 0 ? '' : `?${search.toString()}`;
+  const result = await apiClient(`${customerRemindersApiPath}${query}`, { signal });
   if (!result.ok || !isCustomerReminderResponse(result.body)) {
     throw new ApiError(result.status, result.body);
   }
@@ -221,6 +230,20 @@ export async function requestCustomerRetain(
     body: submission,
   });
   if (!isCustomerRetainResponse(result.body)) {
+    throw new ApiError(result.status, result.body);
+  }
+  return result.body;
+}
+
+export async function requestContractCancellation(
+  customerId: string,
+  submission: ContractCancellationSubmission,
+): Promise<ContractCancellationResponse> {
+  const result = await apiClient(`${customerPath(customerId)}/contract-cancel`, {
+    method: 'POST',
+    body: submission,
+  });
+  if (!isContractCancellationResponse(result.body)) {
     throw new ApiError(result.status, result.body);
   }
   return result.body;

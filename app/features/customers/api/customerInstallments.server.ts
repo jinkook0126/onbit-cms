@@ -15,85 +15,11 @@ import { errorCodeLabel } from '~/lib/error.server';
 import { isUuid } from '~/lib/uuid.server';
 
 import type {
-  InstallmentKind,
   InstallmentListItem,
   InstallmentPaymentFieldErrors,
   InstallmentPromiseFieldErrors,
   InstallmentPromiseSubmission,
 } from '~/features/customers/type';
-
-type InstallmentDraft = {
-  kind: InstallmentKind;
-  sequence: number;
-  promisedOn: Date;
-  scheduledAmount: number;
-};
-
-function addUtcMonths(value: Date, months: number): Date {
-  const target = new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth() + months, 1));
-  const lastDay = new Date(
-    Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0),
-  ).getUTCDate();
-  return new Date(
-    Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), Math.min(value.getUTCDate(), lastDay)),
-  );
-}
-
-function installmentAmounts(retainerFee: number, deposit: number, count: number): number[] {
-  const remaining = Math.max(retainerFee - deposit, 0);
-  const base = Math.floor(remaining / count);
-  const remainder = remaining - base * count;
-  return Array.from({ length: count }, (_, index) =>
-    index === count - 1 ? base + remainder : base,
-  );
-}
-
-export function buildInstallmentDrafts(input: {
-  contractedOn: Date;
-  retainerFee: number;
-  deposit: number;
-  installmentCount: number;
-  firstPaymentOn: Date;
-}): InstallmentDraft[] {
-  const rounds = installmentAmounts(input.retainerFee, input.deposit, input.installmentCount);
-  return [
-    {
-      kind: 'DEPOSIT',
-      sequence: 0,
-      promisedOn: input.contractedOn,
-      scheduledAmount: input.deposit,
-    },
-    ...rounds.map((scheduledAmount, index) => ({
-      kind: 'INSTALLMENT' as const,
-      sequence: index + 1,
-      promisedOn: addUtcMonths(input.firstPaymentOn, index),
-      scheduledAmount,
-    })),
-  ];
-}
-
-export function buildFixedAmountDrafts(input: {
-  contractedOn: Date;
-  deposit: number;
-  installmentCount: number;
-  firstPaymentOn: Date;
-  roundAmount: number;
-}): InstallmentDraft[] {
-  return [
-    {
-      kind: 'DEPOSIT',
-      sequence: 0,
-      promisedOn: input.contractedOn,
-      scheduledAmount: input.deposit,
-    },
-    ...Array.from({ length: input.installmentCount }, (_, index) => ({
-      kind: 'INSTALLMENT' as const,
-      sequence: index + 1,
-      promisedOn: addUtcMonths(input.firstPaymentOn, index),
-      scheduledAmount: input.roundAmount,
-    })),
-  ];
-}
 
 const installmentSelect = {
   id: true,
@@ -114,7 +40,7 @@ type InstallmentRow = {
 };
 
 function toInstallmentListItem(row: InstallmentRow): InstallmentListItem | null {
-  if (row.kind !== 'DEPOSIT' && row.kind !== 'INSTALLMENT') {
+  if (row.kind !== 'DEPOSIT' && row.kind !== 'INSTALLMENT' && row.kind !== 'ADJUSTMENT') {
     return null;
   }
   return {
