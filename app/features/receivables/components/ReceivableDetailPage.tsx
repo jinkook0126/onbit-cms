@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useParams } from 'react-router';
 
+import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { Skeleton } from '~/components/ui/skeleton';
 import {
@@ -12,11 +13,15 @@ import {
   TableRow,
 } from '~/components/ui/table';
 import { installmentScheduleLabel } from '~/features/customers/type';
+import { ReceivableAdjustmentDialog } from '~/features/receivables/components/ReceivableAdjustmentDialog';
+import { ReceivableInstallmentDeleteDialog } from '~/features/receivables/components/ReceivableInstallmentDeleteDialog';
 import { ReceivableInstallmentDialog } from '~/features/receivables/components/ReceivableInstallmentDialog';
 import { ReceivablePaymentDialog } from '~/features/receivables/components/ReceivablePaymentDialog';
-import { ReceivablePlanDialog } from '~/features/receivables/components/ReceivablePlanDialog';
+import { ReceivableRefundDialog } from '~/features/receivables/components/ReceivableRefundDialog';
+import { ReceivableScheduleAddDialog } from '~/features/receivables/components/ReceivableScheduleAddDialog';
 import { ReceivableStatusBadge } from '~/features/receivables/components/ReceivableStatusBadge';
 import { useReceivableDetail } from '~/features/receivables/hooks/useReceivableDetail';
+import { defaultAdjustedRetainer } from '~/features/receivables/type';
 import { readQueryError } from '~/lib/formError';
 import { formatWon } from '~/lib/money';
 import { pageAlert, pageSurface } from '~/lib/styles';
@@ -54,11 +59,37 @@ function CustomerSummary({ detail }: { detail: ReceivableDetail }): JSX.Element 
     <section className={`${pageSurface} grid gap-5 p-5`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="grid gap-1">
-          <h2 className="text-base font-semibold text-foreground">{detail.customer.name}</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-semibold text-foreground">{detail.customer.name}</h2>
+            {detail.customer.cancelled ? <Badge variant="destructive">계약취소</Badge> : null}
+          </div>
           <p className="text-sm text-muted-foreground">{detail.customer.caseType.name}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <ReceivablePlanDialog customerId={detail.customer.id} plans={detail.plans} />
+          {detail.customer.cancelled ? (
+            <ReceivableAdjustmentDialog
+              key={`${detail.customer.adjustedRetainerFee ?? 'default'}:${detail.customer.adjustmentPaidOn ?? ''}`}
+              customerId={detail.customer.id}
+              adjustedRetainerFee={
+                detail.customer.adjustedRetainerFee === null
+                  ? String(
+                      defaultAdjustedRetainer(
+                        detail.customer.totalRetainer,
+                        detail.customer.deposit,
+                      ),
+                    )
+                  : String(detail.customer.adjustedRetainerFee)
+              }
+              paidOn={detail.customer.adjustmentPaidOn ?? ''}
+              saved={detail.customer.adjustedRetainerFee !== null}
+            />
+          ) : (
+            <ReceivableScheduleAddDialog
+              customerId={detail.customer.id}
+              hasDeposit={detail.plans.some((plan) => plan.kind === 'DEPOSIT')}
+              hasPayment={detail.payments.length > 0}
+            />
+          )}
           <ReceivablePaymentDialog customerId={detail.customer.id} plans={detail.plans} />
         </div>
       </div>
@@ -80,7 +111,54 @@ function CustomerSummary({ detail }: { detail: ReceivableDetail }): JSX.Element 
           );
         })}
       </dl>
+      {detail.customer.cancelled ? <CancellationSummary detail={detail} /> : null}
     </section>
+  );
+}
+
+function CancellationSummary({ detail }: { detail: ReceivableDetail }): JSX.Element {
+  const customer = detail.customer;
+  const refundCompleted = customer.refundCompletedOn !== null && customer.refundedAmount !== null;
+
+  return (
+    <div className="grid gap-3 rounded-lg border border-border px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm font-medium text-foreground">계약이 취소된 고객입니다.</p>
+        {customer.cancelledOn ? (
+          <p className="text-sm text-muted-foreground">
+            취소일 <time dateTime={customer.cancelledOn}>{customer.cancelledOn}</time>
+          </p>
+        ) : null}
+      </div>
+      {customer.cancelReason ? (
+        <p className="text-sm text-muted-foreground">취소 사유 {customer.cancelReason}</p>
+      ) : null}
+      {customer.expectedRefundAmount !== null ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-foreground">
+            환불 예정액{' '}
+            <span className="font-semibold tabular-nums">
+              {formatWon(customer.expectedRefundAmount)}
+            </span>
+          </p>
+          {refundCompleted ? (
+            <p className="text-sm font-medium text-foreground">
+              환불완료{' '}
+              <time dateTime={customer.refundCompletedOn ?? undefined}>
+                {customer.refundCompletedOn}
+              </time>{' '}
+              <span className="tabular-nums">{formatWon(customer.refundedAmount ?? 0)}</span>
+            </p>
+          ) : (
+            <ReceivableRefundDialog
+              key={String(customer.expectedRefundAmount)}
+              customerId={customer.id}
+              amount={String(customer.expectedRefundAmount)}
+            />
+          )}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -91,11 +169,13 @@ function planScheduledTotal(plans: ReceivablePlanItem[]): number {
 function PlanAmountNotice({
   plans,
   totalRetainer,
+  cancelled,
 }: {
   plans: ReceivablePlanItem[];
   totalRetainer: number;
+  cancelled: boolean;
 }): JSX.Element | null {
-  if (plans.length === 0) {
+  if (cancelled || plans.length === 0) {
     return null;
   }
   const scheduledTotal = planScheduledTotal(plans);
@@ -119,12 +199,15 @@ function PlanTable({
   customerId,
   plans,
   totalRetainer,
+  cancelled,
 }: {
   customerId: string;
   plans: ReceivablePlanItem[];
   totalRetainer: number;
+  cancelled: boolean;
 }): JSX.Element {
   const [editing, setEditing] = useState<ReceivablePlanItem | null>(null);
+  const [deleting, setDeleting] = useState<ReceivablePlanItem | null>(null);
 
   return (
     <section className="grid gap-3">
@@ -171,17 +254,32 @@ function PlanTable({
                       <ReceivableStatusBadge status={plan.status} />
                     </TableCell>
                     <TableCell>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-label={`${label} 예정일과 예정액 변경`}
-                        onClick={() => {
-                          setEditing(plan);
-                        }}
-                      >
-                        변경
-                      </Button>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-label={`${label} 예정일과 예정액 변경`}
+                          onClick={() => {
+                            setEditing(plan);
+                          }}
+                        >
+                          변경
+                        </Button>
+                        {plan.receivedAmount === 0 ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            aria-label={`${label} 삭제`}
+                            onClick={() => {
+                              setDeleting(plan);
+                            }}
+                          >
+                            삭제
+                          </Button>
+                        ) : null}
+                      </div>
                     </TableCell>
                   </TableRow>
                 );
@@ -196,7 +294,7 @@ function PlanTable({
           </TableBody>
         </Table>
       </div>
-      <PlanAmountNotice plans={plans} totalRetainer={totalRetainer} />
+      <PlanAmountNotice plans={plans} totalRetainer={totalRetainer} cancelled={cancelled} />
       {editing ? (
         <ReceivableInstallmentDialog
           key={editing.id}
@@ -207,6 +305,13 @@ function PlanTable({
           }}
         />
       ) : null}
+      <ReceivableInstallmentDeleteDialog
+        customerId={customerId}
+        plan={deleting}
+        onClose={() => {
+          setDeleting(null);
+        }}
+      />
     </section>
   );
 }
@@ -284,6 +389,7 @@ export function ReceivableDetailPage(): JSX.Element {
         customerId={detail.data.customer.id}
         plans={detail.data.plans}
         totalRetainer={detail.data.customer.totalRetainer}
+        cancelled={detail.data.customer.cancelled}
       />
       <PaymentTable payments={detail.data.payments} />
     </div>

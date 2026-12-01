@@ -4,11 +4,17 @@ import {
   parseContactDate,
   seoulToday,
 } from '~/features/customers/api/customerDates.server';
-import { resolveCustomerActor } from '~/features/customers/api/customerScope.server';
+import {
+  resolveCustomerActor,
+  visibleAssigneeWhere,
+} from '~/features/customers/api/customerScope.server';
 import { prisma } from '~/lib/db.server';
 import { errorCodeLabel } from '~/lib/error.server';
+import { isUuid } from '~/lib/uuid.server';
 
+import type { CustomerActor } from '~/features/customers/api/customerScope.server';
 import type { CustomerReminder } from '~/features/customers/type';
+import type { Prisma } from '../../../../generated/prisma/client';
 
 const reminderDaySpan = 3;
 
@@ -16,6 +22,7 @@ export type CustomerReminderResult =
   | { status: 'ok'; reminders: CustomerReminder[] }
   | { status: 'anonymous' }
   | { status: 'forbidden' }
+  | { status: 'invalid' }
   | { status: 'failed' };
 
 function addUtcDays(date: Date, days: number): Date {
@@ -30,12 +37,38 @@ function isWithinWindow(value: Date | null, start: string, end: string): value i
   return day >= start && day <= end;
 }
 
+async function reminderAssigneeWhere(
+  actor: Extract<CustomerActor, { status: 'ok' }>,
+  assigneeId: string | null,
+): Promise<Prisma.CustomerWhereInput | 'invalid'> {
+  const assignees = await visibleAssigneeWhere(actor);
+  if (assigneeId === null) {
+    return { assignee: assignees };
+  }
+  if (!isUuid(assigneeId)) {
+    return 'invalid';
+  }
+  const selected = await prisma.user.findFirst({
+    where: { AND: [{ id: assigneeId }, assignees] },
+    select: { id: true },
+  });
+  if (!selected) {
+    return 'invalid';
+  }
+  return { assigneeId: selected.id };
+}
+
 export async function readCustomerReminders(
   request: Request,
+  assigneeId: string | null,
 ): Promise<{ result: CustomerReminderResult; headers: Headers }> {
   const { actor, headers } = await resolveCustomerActor(request);
   if (actor.status !== 'ok') {
     return { result: actor, headers };
+  }
+  const assigneeWhere = await reminderAssigneeWhere(actor, assigneeId);
+  if (assigneeWhere === 'invalid') {
+    return { result: { status: 'invalid' }, headers };
   }
 
   const today = seoulToday();
@@ -50,7 +83,7 @@ export async function readCustomerReminders(
     const rows = await prisma.customer.findMany({
       where: {
         companyId: actor.companyId,
-        assigneeId: actor.userId,
+        ...assigneeWhere,
         OR: [
           {
             consultations: { some: { nextContactOn: { gte: todayDate, lte: endDate } } },

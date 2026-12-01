@@ -8,7 +8,7 @@ import type { CustomerReminderResponse } from '~/features/customers/type';
 
 export function useCustomerReminders(): UseQueryResult<CustomerReminderResponse> {
   return useQuery({
-    queryKey: customerQueryKeys.reminders(),
-    queryFn: ({ signal }) => requestCustomerReminders(signal),
+    queryKey: customerQueryKeys.reminders(''),
+    queryFn: ({ signal }) => requestCustomerReminders('', signal),
   });
 }

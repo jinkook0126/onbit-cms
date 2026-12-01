@@ -12,12 +12,17 @@ import {
 } from '~/components/ui/dialog';
 import { Skeleton } from '~/components/ui/skeleton';
 import { catalogBadgeVariant } from '~/features/catalog/type';
+import { CancelContractButton } from '~/features/customers/components/CancelContractButton';
 import { CustomerConsultationForm } from '~/features/customers/components/CustomerConsultationForm';
 import { CustomerConsultationList } from '~/features/customers/components/CustomerConsultationList';
 import { CustomerProfileDialog } from '~/features/customers/components/CustomerProfileDialog';
 import { useCustomerConsultations } from '~/features/customers/hooks/useCustomerConsultations';
 import { useCustomerDetail } from '~/features/customers/hooks/useCustomerDetail';
-import { formatCustomerPhone, isRetainedStatus } from '~/features/customers/type';
+import {
+  formatCustomerPhone,
+  isCancelledStatus,
+  isRetainedStatus,
+} from '~/features/customers/type';
 import { receivableDetailPath } from '~/features/receivables/type';
 import { readQueryError } from '~/lib/formError';
 import { formatWon } from '~/lib/money';
@@ -142,6 +147,10 @@ export function CustomerDetailDialog({
             수정
           </Button>
           {isRetainedStatus(customer.data.status.code) ? (
+            <CancelContractButton customerId={customer.data.id} />
+          ) : null}
+          {isRetainedStatus(customer.data.status.code) ||
+          isCancelledStatus(customer.data.status.code) ? (
             <Button
               type="button"
               variant="outline"

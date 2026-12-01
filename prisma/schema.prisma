@@ -30,6 +30,8 @@ enum InstallmentKind {
   DEPOSIT
   /// 회차
   INSTALLMENT
+  /// 계약 취소 후 추가로 받을 조정 수임료
+  ADJUSTMENT
 
   @@map("installment_kind")
 }
@@ -69,7 +71,7 @@ model ConsultationStatusOption {
   id        String   @id @default(uuid()) @db.Uuid
   companyId String   @map("company_id") @db.Uuid
   name      String   @db.VarChar(40)
-  /// 기본 시드 코드. 사용자가 추가한 항목은 NULL이다. RETAINED는 수임 특례에 쓴다.
+  /// 기본 시드 코드. 사용자가 추가한 항목은 NULL이다. RETAINED와 CONTRACT_CANCELLED는 상태 특례에 쓴다.
   code      String?  @db.VarChar(64)
   sortOrder Int      @default(0) @map("sort_order")
   isActive  Boolean  @default(true) @map("is_active")
@@ -202,11 +204,11 @@ model Customer {
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  company       Company                   @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  source        InflowSourceOption        @relation(fields: [sourceId], references: [id], onDelete: Restrict)
-  status        ConsultationStatusOption  @relation(fields: [statusId], references: [id], onDelete: Restrict)
-  caseType      CaseTypeOption?           @relation(fields: [caseTypeId], references: [id], onDelete: Restrict)
-  assignee      User?                     @relation("CustomerAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  company       Company                  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  source        InflowSourceOption       @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  status        ConsultationStatusOption @relation(fields: [statusId], references: [id], onDelete: Restrict)
+  caseType      CaseTypeOption?          @relation(fields: [caseTypeId], references: [id], onDelete: Restrict)
+  assignee      User?                    @relation("CustomerAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
   consultations Consultation[]
   customerCase  CustomerCase?
   favorites     CustomerFavorite[]
@@ -221,21 +223,21 @@ model Customer {
 
 /// 고객의 상담 이력. 상담일자는 별도 컬럼 없이 created_at을 쓴다.
 model Consultation {
-  id            String    @id @default(uuid()) @db.Uuid
-  customerId    String    @map("customer_id") @db.Uuid
+  id              String    @id @default(uuid()) @db.Uuid
+  customerId      String    @map("customer_id") @db.Uuid
   /// 상담 내용.
-  content       String
+  content         String
   /// 다음 연락일. 아직 없으면 NULL이다.
   nextContactOn   DateTime? @map("next_contact_on") @db.Date
   /// 다음 연락 시각. `HH:mm`. 날짜만 있는 예전 일정은 NULL이다.
   nextContactTime String?   @map("next_contact_time") @db.VarChar(5)
   /// 이 상담 이력을 만든 사용자. 예전 행은 NULL이다.
-  actorId       String?   @map("actor_id") @db.Uuid
+  actorId         String?   @map("actor_id") @db.Uuid
   /// 이 상담 이력을 마지막으로 고친 사용자. 한 번도 고치지 않았으면 NULL이다.
-  updatedById   String?   @map("updated_by_id") @db.Uuid
+  updatedById     String?   @map("updated_by_id") @db.Uuid
   /// 상담 일자.
-  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   customer  Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
   actor     User?    @relation("ConsultationActor", fields: [actorId], references: [id], onDelete: Restrict)
@@ -263,21 +265,35 @@ model CustomerFavorite {
 
 /// 수임으로 전환할 때 만드는 사건. 고객당 하나다.
 model CustomerCase {
-  id               String   @id @default(uuid()) @db.Uuid
-  customerId       String   @unique @map("customer_id") @db.Uuid
+  id                   String    @id @default(uuid()) @db.Uuid
+  customerId           String    @unique @map("customer_id") @db.Uuid
   /// 계약일.
-  contractedOn     DateTime @map("contracted_on") @db.Date
-  caseTypeId       String   @map("case_type_id") @db.Uuid
+  contractedOn         DateTime  @map("contracted_on") @db.Date
+  caseTypeId           String    @map("case_type_id") @db.Uuid
   /// 수임료. 원 단위 정수.
-  retainerFee      Int      @map("retainer_fee")
+  retainerFee          Int       @map("retainer_fee")
   /// 계약금. 원 단위 정수.
-  deposit          Int
+  deposit              Int
   /// 분납 회수.
-  installmentCount Int      @map("installment_count")
+  installmentCount     Int       @map("installment_count")
   /// 첫 회차 납부일.
-  firstPaymentOn   DateTime @map("first_payment_on") @db.Date
-  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  firstPaymentOn       DateTime  @map("first_payment_on") @db.Date
+  /// 계약 취소일. 취소하지 않았으면 NULL이다.
+  cancelledOn          DateTime? @map("cancelled_on") @db.Date
+  /// 계약 취소 사유.
+  cancelReason         String?   @map("cancel_reason")
+  /// 환불 예정액. 원 단위 정수.
+  expectedRefundAmount Int?      @map("expected_refund_amount")
+  /// 조정 수임료. 원 단위 정수. 취소 후 입력하기 전에는 NULL이다.
+  adjustedRetainerFee  Int?      @map("adjusted_retainer_fee")
+  /// 조정 수임료를 받기로 한 날.
+  adjustmentPaidOn     DateTime? @map("adjustment_paid_on") @db.Date
+  /// 실제 환불액. 원 단위 정수. 환불을 마치기 전에는 NULL이다.
+  refundedAmount       Int?      @map("refunded_amount")
+  /// 환불을 마친 날.
+  refundCompletedOn    DateTime? @map("refund_completed_on") @db.Date
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   customer     Customer              @relation(fields: [customerId], references: [id], onDelete: Restrict)
   caseType     CaseTypeOption        @relation(fields: [caseTypeId], references: [id], onDelete: Restrict)

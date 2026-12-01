@@ -215,6 +215,8 @@ export function catalogBadgeVariant(
       return 'destructive';
     case 'RETAINED':
       return 'success';
+    case 'CONTRACT_CANCELLED':
+      return 'destructive';
     case null:
       return 'secondary';
     default:

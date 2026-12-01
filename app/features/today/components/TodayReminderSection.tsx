@@ -16,6 +16,7 @@ import { cn } from '~/lib/utils';
 import type { JSX } from 'react';
 
 type TodayReminderSectionProps = {
+  assigneeId: string;
   onOpenCustomer: (customerId: string) => void;
 };
 
@@ -37,8 +38,11 @@ function formatContactDate(value: string): string {
   return `${dateLabel} ${timePart}`;
 }
 
-export function TodayReminderSection({ onOpenCustomer }: TodayReminderSectionProps): JSX.Element {
-  const reminders = useTodayReminders();
+export function TodayReminderSection({
+  assigneeId,
+  onOpenCustomer,
+}: TodayReminderSectionProps): JSX.Element {
+  const reminders = useTodayReminders(assigneeId);
 
   let body: JSX.Element;
   if (reminders.isPending) {
@@ -114,7 +118,7 @@ export function TodayReminderSection({ onOpenCustomer }: TodayReminderSectionPro
       <div className="grid gap-1">
         <h2 className="text-sm font-medium text-foreground">통화 예약/상담 알림</h2>
         <p className={sectionDescription}>
-          내가 담당하는 고객 중 다음 상담일이 오늘부터 3일 이내인 고객입니다.
+          조회 조건의 담당 고객 중 다음 상담일이 오늘부터 3일 이내인 고객입니다.
         </p>
       </div>
       {body}

@@ -8,6 +8,7 @@ import {
   readAccessibleCustomer,
   resolveCustomerActor,
 } from '~/features/customers/api/customerScope.server';
+import { isCancelledStatus } from '~/features/customers/type';
 import { receivableInstallmentStatus } from '~/features/receivables/type';
 import { prisma } from '~/lib/db.server';
 import { errorCodeLabel } from '~/lib/error.server';
@@ -43,7 +44,7 @@ function summarizeInstallments(
   for (const installment of installments) {
     if (installment.kind === 'DEPOSIT') {
       depositReceived += installment.receivedAmount;
-    } else {
+    } else if (installment.kind === 'INSTALLMENT') {
       installmentReceived += installment.receivedAmount;
     }
   }
@@ -70,7 +71,18 @@ export async function readReceivableDetail(
     }
     const customerCase = await prisma.customerCase.findUnique({
       where: { customerId: customer.id },
-      select: { caseType: { select: catalogOptionRefSelect }, retainerFee: true },
+      select: {
+        caseType: { select: catalogOptionRefSelect },
+        retainerFee: true,
+        deposit: true,
+        cancelledOn: true,
+        cancelReason: true,
+        expectedRefundAmount: true,
+        refundedAmount: true,
+        refundCompletedOn: true,
+        adjustedRetainerFee: true,
+        adjustmentPaidOn: true,
+      },
     });
     if (!customerCase) {
       return { result: { status: 'not-found' }, headers };
@@ -112,9 +124,24 @@ export async function readReceivableDetail(
           name: customer.name,
           caseType: toOptionRef(customerCase.caseType),
           totalRetainer: customerCase.retainerFee,
+          deposit: customerCase.deposit,
           depositReceived: received.depositReceived,
           installmentReceived: received.installmentReceived,
           remainingRetainer: received.remainingRetainer,
+          cancelled: isCancelledStatus(customer.status.code) && customerCase.cancelledOn !== null,
+          cancelledOn: customerCase.cancelledOn
+            ? formatContactDate(customerCase.cancelledOn)
+            : null,
+          cancelReason: customerCase.cancelReason,
+          expectedRefundAmount: customerCase.expectedRefundAmount,
+          refundedAmount: customerCase.refundedAmount,
+          refundCompletedOn: customerCase.refundCompletedOn
+            ? formatContactDate(customerCase.refundCompletedOn)
+            : null,
+          adjustedRetainerFee: customerCase.adjustedRetainerFee,
+          adjustmentPaidOn: customerCase.adjustmentPaidOn
+            ? formatContactDate(customerCase.adjustmentPaidOn)
+            : null,
         },
         plans,
         payments: payments.map((payment) => ({

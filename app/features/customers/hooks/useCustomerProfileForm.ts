@@ -15,6 +15,8 @@ import { toOptionRefs } from '~/features/customers/catalogOption';
 import {
   MAX_CUSTOMER_NAME_LENGTH,
   customerPhoneDigits,
+  isCancelledStatus,
+  isLockedCustomerStatus,
   isRetainedStatus,
 } from '~/features/customers/type';
 
@@ -112,7 +114,9 @@ export function useCustomerProfileForm(
   const statuses = useCatalogList('consultation-statuses', true);
   const caseTypes = useCatalogList('case-types', true);
   const sourceOptions = toOptionRefs(sources.data?.items, customer?.source);
-  const statusOptions = toOptionRefs(statuses.data?.items, customer?.status);
+  const statusOptions = toOptionRefs(statuses.data?.items, customer?.status).filter(
+    (option) => !isCancelledStatus(option.code) || option.id === customer?.status.id,
+  );
   const caseTypeOptions = toOptionRefs(caseTypes.data?.items, customer?.caseType);
   const defaultStatusId = statusOptions.find((option) => option.code === DEFAULT_STATUS_CODE)?.id;
   const statusId = statusOverride ?? (mode === 'create' ? (defaultStatusId ?? '') : '');
@@ -195,7 +199,7 @@ export function useCustomerProfileForm(
     firstProcessedOn,
     contractedOn,
     retainerFee,
-    statusLocked: isRetainedStatus(customer?.status.code ?? null),
+    statusLocked: isLockedCustomerStatus(customer?.status.code ?? null),
     retainFieldsEnabled: retained,
     assignees,
     sourceOptions,

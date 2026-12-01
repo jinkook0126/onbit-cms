@@ -1,4 +1,5 @@
 export const RETAINED_STATUS_CODE = 'RETAINED';
+export const CANCELLED_STATUS_CODE = 'CONTRACT_CANCELLED';
 export const DEFAULT_STATUS_CODE = 'IN_CONSULTATION';
 
 export const defaultConsultationStatuses = [
@@ -7,6 +8,7 @@ export const defaultConsultationStatuses = [
   { code: 'ABSENT', name: '부재', sortOrder: 2 },
   { code: 'REJECTED', name: '거절', sortOrder: 3 },
   { code: RETAINED_STATUS_CODE, name: '수임', sortOrder: 4 },
+  { code: CANCELLED_STATUS_CODE, name: '계약취소', sortOrder: 5 },
 ] as const;
 
 export const defaultInflowSources = [

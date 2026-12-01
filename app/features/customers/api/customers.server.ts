@@ -8,14 +8,12 @@ import {
 import { syncLatestNextContact } from '~/features/customers/api/customerConsultations.server';
 import { formatContactDate, parseContactDate } from '~/features/customers/api/customerDates.server';
 import { readTakenCustomerKeys } from '~/features/customers/api/customerIdentity.server';
-import {
-  buildInstallmentDrafts,
-  readCustomerInstallments,
-} from '~/features/customers/api/customerInstallments.server';
+import { readCustomerInstallments } from '~/features/customers/api/customerInstallments.server';
 import {
   customerVisibilityWhere,
   readAccessibleCustomer,
   resolveCustomerActor,
+  visibleAssigneeWhere,
 } from '~/features/customers/api/customerScope.server';
 import {
   CUSTOMER_PAGE_SIZE,
@@ -23,9 +21,10 @@ import {
   MAX_CUSTOMER_KEYWORD_LENGTH,
   MAX_CUSTOMER_NAME_LENGTH,
   MAX_CUSTOMER_PHONE_LENGTH,
-  MAX_INSTALLMENT_COUNT,
   MAX_RETAIN_AMOUNT,
   MIN_CUSTOMER_PHONE_LENGTH,
+  isCancelledStatus,
+  isLockedCustomerStatus,
   isRetainedStatus,
 } from '~/features/customers/type';
 import { prisma } from '~/lib/db.server';
@@ -404,47 +403,19 @@ const ASSIGNEE_REQUIRED_MESSAGE = '담당을 선택하세요.';
 const ASSIGNEE_INVALID_MESSAGE = '담당을 다시 선택하세요.';
 const FIRST_PROCESSED_INVALID_MESSAGE = 'DB 최초 처리일을 다시 선택하세요.';
 const PROFILE_STATUS_INVALID_MESSAGE = '상담 상태를 선택하세요.';
-const PROFILE_STATUS_LOCKED_MESSAGE = '수임 상태는 바꿀 수 없습니다.';
+const PROFILE_STATUS_LOCKED_MESSAGE = '수임과 계약취소 상태는 바꿀 수 없습니다.';
+const PROFILE_STATUS_UNAVAILABLE_MESSAGE = '선택할 수 없는 상담 상태입니다.';
 const PROFILE_CASE_TYPE_REQUIRED_MESSAGE = '사건 유형을 선택하세요.';
 const PROFILE_CONTRACTED_ON_REQUIRED_MESSAGE = '수임날짜를 선택하세요.';
 const PROFILE_CONTRACTED_ON_INVALID_MESSAGE = '수임날짜를 다시 선택하세요.';
 const PROFILE_RETAINER_FEE_REQUIRED_MESSAGE = '총 수임료를 입력하세요.';
 const PROFILE_RETAINER_FEE_INVALID_MESSAGE = '총 수임료는 0 이상 20억 원 이하의 정수로 입력하세요.';
 
-async function assigneeWhere(
-  actor: Extract<CustomerActor, { status: 'ok' }>,
-): Promise<Prisma.UserWhereInput> {
-  if (actor.role === 'COMPANY_ADMIN') {
-    return {
-      companyId: actor.companyId,
-      isActive: true,
-      OR: [{ role: 'EMPLOYEE' }, { id: actor.userId }],
-    };
-  }
-
-  const ledTeams = await prisma.team.findMany({
-    where: { companyId: actor.companyId, leaderId: actor.userId },
-    select: { id: true },
-  });
-  if (ledTeams.length === 0) {
-    return { id: actor.userId, companyId: actor.companyId, isActive: true };
-  }
-
-  return {
-    companyId: actor.companyId,
-    isActive: true,
-    OR: [
-      { role: 'EMPLOYEE', teamId: { in: ledTeams.map((team) => team.id) } },
-      { id: actor.userId },
-    ],
-  };
-}
-
 async function readAssigneeOptions(
   actor: Extract<CustomerActor, { status: 'ok' }>,
 ): Promise<CustomerAssigneeOption[]> {
   return prisma.user.findMany({
-    where: await assigneeWhere(actor),
+    where: await visibleAssigneeWhere(actor),
     select: { id: true, name: true },
     orderBy: [{ name: 'asc' }, { createdAt: 'asc' }],
   });
@@ -618,9 +589,14 @@ async function readProfileDraft(
   if (!status) {
     fieldErrors.statusId = PROFILE_STATUS_INVALID_MESSAGE;
   } else if (
+    isCancelledStatus(status.code) &&
+    (current === null || !isCancelledStatus(current.status.code))
+  ) {
+    fieldErrors.statusId = PROFILE_STATUS_UNAVAILABLE_MESSAGE;
+  } else if (
     current !== null &&
-    isRetainedStatus(current.status.code) &&
-    !isRetainedStatus(status.code)
+    isLockedCustomerStatus(current.status.code) &&
+    status.code !== current.status.code
   ) {
     fieldErrors.statusId = PROFILE_STATUS_LOCKED_MESSAGE;
   }
@@ -1106,11 +1082,11 @@ export async function updateCustomerStatus(
     if (customer.status.id === statusId) {
       return { result: { status: 'ok', customerStatus: toOptionRef(customer.status) }, headers };
     }
-    if (isRetainedStatus(customer.status.code)) {
+    if (isLockedCustomerStatus(customer.status.code)) {
       return { result: { status: 'locked' }, headers };
     }
     const target = await findCompanyOption('status', actor.companyId, statusId);
-    if (!target || isRetainedStatus(target.code)) {
+    if (!target || isLockedCustomerStatus(target.code)) {
       return { result: { status: 'invalid' }, headers };
     }
 
@@ -1214,12 +1190,6 @@ const CONTRACT_DATE_INVALID_MESSAGE = '계약일은 올바른 날짜로 입력�
 const CASE_TYPE_REQUIRED_MESSAGE = '사건유형을 선택하세요.';
 const RETAINER_FEE_REQUIRED_MESSAGE = '수임료를 입력하세요.';
 const RETAINER_FEE_INVALID_MESSAGE = '수임료는 0 이상 20억 원 이하의 정수로 입력하세요.';
-const DEPOSIT_REQUIRED_MESSAGE = '계약금을 입력하세요.';
-const DEPOSIT_INVALID_MESSAGE = '계약금은 0 이상 20억 원 이하의 정수로 입력하세요.';
-const INSTALLMENT_REQUIRED_MESSAGE = '분납 회수를 입력하세요.';
-const INSTALLMENT_INVALID_MESSAGE = '분납 회수는 1 이상 120 이하의 정수로 입력하세요.';
-const FIRST_PAYMENT_REQUIRED_MESSAGE = '첫 회차 납부일을 선택하세요.';
-const FIRST_PAYMENT_INVALID_MESSAGE = '첫 회차 납부일은 올바른 날짜로 입력하세요.';
 
 export type CustomerRetainResult =
   | { status: 'ok'; customerStatus: CatalogOptionRef }
@@ -1235,9 +1205,6 @@ type RetainWrite =
       contractedOn: Date;
       caseTypeId: string;
       retainerFee: number;
-      deposit: number;
-      installmentCount: number;
-      firstPaymentOn: Date;
     }
   | { ok: false; fieldErrors: CustomerRetainFieldErrors };
 
@@ -1286,52 +1253,13 @@ function readRetainWrite(submission: CustomerRetainSubmission): RetainWrite {
   if (retainerFeeError) {
     fieldErrors.retainerFee = retainerFeeError;
   }
-  const depositError = moneyFieldError(
-    submission.deposit,
-    DEPOSIT_REQUIRED_MESSAGE,
-    DEPOSIT_INVALID_MESSAGE,
-  );
-  if (depositError) {
-    fieldErrors.deposit = depositError;
-  }
-  if (submission.installmentCount.trim().length < 1) {
-    fieldErrors.installmentCount = INSTALLMENT_REQUIRED_MESSAGE;
-  } else if (!/^\d+$/.test(submission.installmentCount)) {
-    fieldErrors.installmentCount = INSTALLMENT_INVALID_MESSAGE;
-  } else {
-    const installmentCount = Number(submission.installmentCount);
-    if (
-      !Number.isSafeInteger(installmentCount) ||
-      installmentCount < 1 ||
-      installmentCount > MAX_INSTALLMENT_COUNT
-    ) {
-      fieldErrors.installmentCount = INSTALLMENT_INVALID_MESSAGE;
-    }
-  }
-  const firstPaymentError = dateFieldError(
-    submission.firstPaymentOn,
-    FIRST_PAYMENT_REQUIRED_MESSAGE,
-    FIRST_PAYMENT_INVALID_MESSAGE,
-  );
-  if (firstPaymentError) {
-    fieldErrors.firstPaymentOn = firstPaymentError;
-  }
   if (Object.keys(fieldErrors).length > 0) {
     return { ok: false, fieldErrors };
   }
 
   const contractedOn = parseContactDate(submission.contractedOn);
-  const firstPaymentOn = parseContactDate(submission.firstPaymentOn);
   const retainerFee = Number(submission.retainerFee);
-  const deposit = Number(submission.deposit);
-  const installmentCount = Number(submission.installmentCount);
-  if (
-    contractedOn === null ||
-    firstPaymentOn === null ||
-    !Number.isSafeInteger(retainerFee) ||
-    !Number.isSafeInteger(deposit) ||
-    !Number.isSafeInteger(installmentCount)
-  ) {
+  if (contractedOn === null || !Number.isSafeInteger(retainerFee)) {
     return { ok: false, fieldErrors };
   }
   return {
@@ -1339,9 +1267,6 @@ function readRetainWrite(submission: CustomerRetainSubmission): RetainWrite {
     contractedOn,
     caseTypeId: submission.caseTypeId,
     retainerFee,
-    deposit,
-    installmentCount,
-    firstPaymentOn,
   };
 }
 
@@ -1359,6 +1284,15 @@ export async function retainCustomer(
     const customer = await readAccessibleCustomer(actor, customerId);
     if (!customer) {
       return { result: { status: 'not-found' }, headers };
+    }
+    if (isCancelledStatus(customer.status.code)) {
+      return {
+        result: {
+          status: 'invalid',
+          fieldErrors: { contractedOn: '계약이 취소된 고객은 다시 수임할 수 없습니다.' },
+        },
+        headers,
+      };
     }
     if (isRetainedStatus(customer.status.code)) {
       return { result: { status: 'ok', customerStatus: toOptionRef(customer.status) }, headers };
@@ -1389,23 +1323,16 @@ export async function retainCustomer(
       if (updated.count !== 1) {
         return;
       }
-      const customerCase = await tx.customerCase.create({
+      await tx.customerCase.create({
         data: {
           customerId: customer.id,
           contractedOn: input.contractedOn,
           caseTypeId: caseType.id,
           retainerFee: input.retainerFee,
-          deposit: input.deposit,
-          installmentCount: input.installmentCount,
-          firstPaymentOn: input.firstPaymentOn,
+          deposit: 0,
+          installmentCount: 0,
+          firstPaymentOn: input.contractedOn,
         },
-        select: { id: true },
-      });
-      await tx.customerInstallment.createMany({
-        data: buildInstallmentDrafts(input).map((draft) => ({
-          customerCaseId: customerCase.id,
-          ...draft,
-        })),
       });
       await tx.consultation.create({
         data: {

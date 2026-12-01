@@ -2,7 +2,25 @@ import { isCatalogOptionRef } from '~/features/catalog/type';
 
 import type { CatalogOptionRef } from '~/features/catalog/type';
 
-export type TodayDepositCategory = 'DEPOSIT' | 'INSTALLMENT';
+export const todayAssigneeScopeLabels = {
+  COMPANY: '전체 구성원',
+  TEAM: '전체팀원',
+  SELF: '본인',
+} as const;
+
+export type TodayAssigneeScope = keyof typeof todayAssigneeScopeLabels;
+
+export type TodayAssigneeOption = {
+  id: string;
+  name: string;
+};
+
+export type TodayAssignees = {
+  scope: TodayAssigneeScope;
+  assignees: TodayAssigneeOption[];
+};
+
+export type TodayDepositCategory = 'DEPOSIT' | 'INSTALLMENT' | 'ADJUSTMENT';
 
 export type TodayDeposit = {
   id: string;
@@ -34,8 +52,10 @@ export type TodayUpcomingPayment = {
 export type TodayWork = {
   totalRetainer: number;
   receivedAmount: number;
+  refundedAmount: number;
   processedCount: number;
   retainedCount: number;
+  cancelledCount: number;
   retentionRate: number | null;
   overdueCustomerCount: number;
   deposits: TodayDeposit[];
@@ -46,6 +66,7 @@ export type TodayWork = {
 export const todayDepositCategoryLabels: Record<TodayDepositCategory, string> = {
   DEPOSIT: '계약금',
   INSTALLMENT: '회차수납',
+  ADJUSTMENT: '조정 수임료',
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -98,7 +119,7 @@ export function seoulMonthStart(today = seoulCalendarToday()): string {
 }
 
 function isDepositCategory(value: unknown): value is TodayDepositCategory {
-  return value === 'DEPOSIT' || value === 'INSTALLMENT';
+  return value === 'DEPOSIT' || value === 'INSTALLMENT' || value === 'ADJUSTMENT';
 }
 
 function isTodayDeposit(value: unknown): value is TodayDeposit {
@@ -148,6 +169,24 @@ function isRetentionRate(value: unknown): value is number | null {
   return value === null || (typeof value === 'number' && Number.isFinite(value));
 }
 
+function isTodayAssigneeScope(value: unknown): value is TodayAssigneeScope {
+  return value === 'COMPANY' || value === 'TEAM' || value === 'SELF';
+}
+
+function isTodayAssigneeOption(value: unknown): value is TodayAssigneeOption {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return typeof value.id === 'string' && value.id.length > 0 && typeof value.name === 'string';
+}
+
+export function isTodayAssignees(value: unknown): value is TodayAssignees {
+  if (!isRecord(value) || !isTodayAssigneeScope(value.scope) || !Array.isArray(value.assignees)) {
+    return false;
+  }
+  return value.assignees.every(isTodayAssigneeOption);
+}
+
 export function isTodayWork(value: unknown): value is TodayWork {
   if (!isRecord(value)) {
     return false;
@@ -155,8 +194,10 @@ export function isTodayWork(value: unknown): value is TodayWork {
   return (
     isCount(value.totalRetainer) &&
     isCount(value.receivedAmount) &&
+    isCount(value.refundedAmount) &&
     isCount(value.processedCount) &&
     isCount(value.retainedCount) &&
+    isCount(value.cancelledCount) &&
     isRetentionRate(value.retentionRate) &&
     isCount(value.overdueCustomerCount) &&
     Array.isArray(value.deposits) &&
