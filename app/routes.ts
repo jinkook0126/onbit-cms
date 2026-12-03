@@ -10,6 +10,7 @@ export default [
       index('routes/receivables-index.tsx', { id: 'receivables-index' }),
       route(':customerId', 'routes/receivable.tsx', { id: 'receivable' }),
     ]),
+    route('sales', 'routes/sales.tsx', { id: 'sales' }),
     route('settings', 'routes/settings.tsx', { id: 'settings' }, [
       index('routes/settings-index.tsx', { id: 'settings-index' }),
       route('companies', 'routes/settings-companies.tsx', { id: 'settings-companies' }, [
@@ -44,8 +45,8 @@ export default [
   ),
   route('api/receivables/:customerId', 'routes/api.receivable.ts'),
   route('api/receivables', 'routes/api.receivables.ts'),
-  route('api/today/assignees', 'routes/api.today-assignees.ts'),
   route('api/today', 'routes/api.today.ts'),
+  route('api/sales', 'routes/api.sales.ts'),
   route('api/customers', 'routes/api.customers.ts'),
   route('api/customers/assignees', 'routes/api.customer-assignees.ts'),
   route('api/customers/reminders', 'routes/api.customer-reminders.ts'),

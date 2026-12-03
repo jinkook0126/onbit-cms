@@ -120,6 +120,7 @@ export type CustomerListItem = {
   nextContactOn: string | null;
   firstProcessedOn: string | null;
   contractedOn: string | null;
+  retainerFee: number | null;
   latestConsultation: string | null;
   favorited: boolean;
 };
@@ -302,6 +303,7 @@ function isCustomerListItem(value: unknown): value is CustomerListItem {
     isNullableString(value.nextContactOn) &&
     isNullableString(value.firstProcessedOn) &&
     isNullableString(value.contractedOn) &&
+    (value.retainerFee === null || isWonAmount(value.retainerFee)) &&
     isNullableString(value.latestConsultation) &&
     typeof value.favorited === 'boolean'
   );

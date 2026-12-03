@@ -10,10 +10,16 @@ import type { Route } from './+types/today';
 
 export const handle = shellMenuBreadcrumb;
 
-export function loader({ context }: Route.LoaderArgs): null {
+export function loader({ request, context }: Route.LoaderArgs): null {
   const user = context.get(authenticatedUserContext);
   if (user?.role === 'SUPER_ADMIN') {
     throw redirect('/settings');
+  }
+  const url = new URL(request.url);
+  if (url.searchParams.has('assignee')) {
+    url.searchParams.delete('assignee');
+    const search = url.searchParams.toString();
+    throw redirect(search === '' ? url.pathname : `${url.pathname}?${search}`);
   }
   return null;
 }

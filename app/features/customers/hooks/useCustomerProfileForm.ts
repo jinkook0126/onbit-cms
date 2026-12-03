@@ -19,6 +19,8 @@ import {
   isLockedCustomerStatus,
   isRetainedStatus,
 } from '~/features/customers/type';
+import { receivableQueryKeys } from '~/features/receivables/api/receivableQuery';
+import { salesQueryKeys } from '~/features/sales/api/salesQuery';
 
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { ChangeEvent } from 'react';
@@ -42,6 +44,7 @@ type CustomerProfileFormState = {
   retainerFee: string;
   statusLocked: boolean;
   retainFieldsEnabled: boolean;
+  retainerFeeEnabled: boolean;
   assignees: UseQueryResult<CustomerAssigneeResponse>;
   sourceOptions: CatalogOptionRef[];
   statusOptions: CatalogOptionRef[];
@@ -123,6 +126,9 @@ export function useCustomerProfileForm(
   const retained = isRetainedStatus(
     statusOptions.find((option) => option.id === statusId)?.code ?? null,
   );
+  const savedStatusCode = customer?.status.code ?? null;
+  const retainerFeeEnabled =
+    (retained && !isRetainedStatus(savedStatusCode)) || isCancelledStatus(savedStatusCode);
   const mutation = useMutation({
     mutationFn: (submission: CustomerProfileSubmission) =>
       mode === 'create' || customer === null
@@ -145,6 +151,11 @@ export function useCustomerProfileForm(
         void queryClient.invalidateQueries({
           queryKey: customerQueryKeys.installments(customer.id),
         });
+        void queryClient.invalidateQueries({ queryKey: receivableQueryKeys.detail(customer.id) });
+        void queryClient.invalidateQueries({ queryKey: receivableQueryKeys.lists() });
+        void queryClient.invalidateQueries({ queryKey: receivableQueryKeys.schedules() });
+        void queryClient.invalidateQueries({ queryKey: receivableQueryKeys.calendars() });
+        void queryClient.invalidateQueries({ queryKey: salesQueryKeys.all });
       }
       toast(mode === 'create' ? '상담 고객을 등록했습니다.' : '고객 정보를 수정했습니다.');
       onSaved();
@@ -185,7 +196,7 @@ export function useCustomerProfileForm(
       caseTypeId: caseTypeId === '' ? null : caseTypeId,
       firstProcessedOn: firstProcessedOn.trim() === '' ? null : firstProcessedOn,
       contractedOn: retained && contractedOn.trim() !== '' ? contractedOn : null,
-      retainerFee: retained && retainerFee.trim() !== '' ? retainerFee : null,
+      retainerFee: retainerFeeEnabled && retainerFee.trim() !== '' ? retainerFee : null,
     });
   }
 
@@ -199,8 +210,9 @@ export function useCustomerProfileForm(
     firstProcessedOn,
     contractedOn,
     retainerFee,
-    statusLocked: isLockedCustomerStatus(customer?.status.code ?? null),
+    statusLocked: isLockedCustomerStatus(savedStatusCode),
     retainFieldsEnabled: retained,
+    retainerFeeEnabled,
     assignees,
     sourceOptions,
     statusOptions,

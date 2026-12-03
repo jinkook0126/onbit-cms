@@ -130,7 +130,7 @@ function toCustomerListItem(customer: {
   nextContactOn: Date | null;
   firstProcessedOn: Date | null;
   assignee: { name: string } | null;
-  customerCase: { caseType: CatalogOptionRef; contractedOn: Date } | null;
+  customerCase: { caseType: CatalogOptionRef; contractedOn: Date; retainerFee: number } | null;
   consultations: { content: string; nextContactOn: Date | null }[];
   favorites: { userId: string }[];
 }): CustomerListItem {
@@ -155,6 +155,7 @@ function toCustomerListItem(customer: {
     contractedOn: customer.customerCase
       ? formatContactDate(customer.customerCase.contractedOn)
       : null,
+    retainerFee: customer.customerCase?.retainerFee ?? null,
     latestConsultation: latestConsultation ? latestConsultation.content : null,
     favorited: customer.favorites.length > 0,
   };
@@ -231,7 +232,9 @@ const customerListSelect = {
   nextContactOn: true,
   firstProcessedOn: true,
   assignee: { select: { name: true } },
-  customerCase: { select: { caseType: { select: catalogOptionRefSelect }, contractedOn: true } },
+  customerCase: {
+    select: { caseType: { select: catalogOptionRefSelect }, contractedOn: true, retainerFee: true },
+  },
   consultations: {
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: 1,
@@ -617,6 +620,8 @@ async function readProfileDraft(
           current?.caseTypeIds ?? [],
         );
   const retained = status !== null && isRetainedStatus(status.code);
+  const alreadyRetained = current !== null && isRetainedStatus(current.status.code);
+  const cancelled = current !== null && isCancelledStatus(current.status.code);
   if (retained) {
     if (!caseType) {
       fieldErrors.caseTypeId = PROFILE_CASE_TYPE_REQUIRED_MESSAGE;
@@ -626,6 +631,17 @@ async function readProfileDraft(
     } else if (parseContactDate(submission.contractedOn) === null) {
       fieldErrors.contractedOn = PROFILE_CONTRACTED_ON_INVALID_MESSAGE;
     }
+    if (!alreadyRetained) {
+      const feeError = moneyFieldError(
+        submission.retainerFee ?? '',
+        PROFILE_RETAINER_FEE_REQUIRED_MESSAGE,
+        PROFILE_RETAINER_FEE_INVALID_MESSAGE,
+      );
+      if (feeError) {
+        fieldErrors.retainerFee = feeError;
+      }
+    }
+  } else if (cancelled) {
     const feeError = moneyFieldError(
       submission.retainerFee ?? '',
       PROFILE_RETAINER_FEE_REQUIRED_MESSAGE,
@@ -633,6 +649,9 @@ async function readProfileDraft(
     );
     if (feeError) {
       fieldErrors.retainerFee = feeError;
+    }
+    if (submission.caseTypeId !== null && !caseType) {
+      fieldErrors.caseTypeId = PROFILE_CASE_TYPE_REQUIRED_MESSAGE;
     }
   } else if (submission.caseTypeId !== null && !caseType) {
     fieldErrors.caseTypeId = PROFILE_CASE_TYPE_REQUIRED_MESSAGE;
@@ -645,6 +664,10 @@ async function readProfileDraft(
   const firstProcessedOn =
     submission.firstProcessedOn === null ? null : parseContactDate(submission.firstProcessedOn);
   if (!retained) {
+    const retainerFee = cancelled ? Number(submission.retainerFee) : null;
+    if (cancelled && !Number.isSafeInteger(retainerFee)) {
+      return { ok: false, fieldErrors };
+    }
     return {
       ok: true,
       name,
@@ -655,13 +678,30 @@ async function readProfileDraft(
       caseType,
       firstProcessedOn,
       contractedOn: null,
-      retainerFee: null,
+      retainerFee,
     };
   }
 
   const contractedOn = parseContactDate(submission.contractedOn ?? '');
+  if (contractedOn === null || caseType === null) {
+    return { ok: false, fieldErrors };
+  }
+  if (alreadyRetained) {
+    return {
+      ok: true,
+      name,
+      phone,
+      source,
+      assigneeId: submission.assigneeId,
+      status,
+      caseType,
+      firstProcessedOn,
+      contractedOn,
+      retainerFee: null,
+    };
+  }
   const retainerFee = Number(submission.retainerFee);
-  if (contractedOn === null || caseType === null || !Number.isSafeInteger(retainerFee)) {
+  if (!Number.isSafeInteger(retainerFee)) {
     return { ok: false, fieldErrors };
   }
   return {
@@ -843,7 +883,7 @@ export async function updateCustomerProfile(
         },
       });
       if (isRetainedStatus(customer.status.code)) {
-        if (!existingCase || !draft.caseType || !draft.contractedOn || draft.retainerFee === null) {
+        if (!existingCase || !draft.caseType || !draft.contractedOn) {
           return;
         }
         await tx.customerCase.update({
@@ -851,7 +891,6 @@ export async function updateCustomerProfile(
           data: {
             caseTypeId: draft.caseType.id,
             contractedOn: draft.contractedOn,
-            retainerFee: draft.retainerFee,
           },
         });
         if (existingCase.caseType.id !== draft.caseType.id) {
@@ -865,6 +904,13 @@ export async function updateCustomerProfile(
           });
           await syncLatestNextContact(tx, customer.id);
         }
+        return;
+      }
+      if (isCancelledStatus(customer.status.code) && draft.retainerFee !== null) {
+        await tx.customerCase.update({
+          where: { customerId: customer.id },
+          data: { retainerFee: draft.retainerFee },
+        });
         return;
       }
       if (

@@ -5,7 +5,6 @@ import { CustomerDetailDialog } from '~/features/customers/components/CustomerDe
 import { TodayPeriodForm } from '~/features/today/components/TodayPeriodForm';
 import { TodayReminderSection } from '~/features/today/components/TodayReminderSection';
 import { TodayWorkLists } from '~/features/today/components/TodayWorkLists';
-import { useTodayAssignees } from '~/features/today/hooks/useTodayAssignees';
 import { useTodayWork } from '~/features/today/hooks/useTodayWork';
 import { parseTodayDate, seoulCalendarToday, seoulMonthStart } from '~/features/today/type';
 import { readQueryError } from '~/lib/formError';
@@ -34,14 +33,6 @@ function formatRate(rate: number | null): string {
     return '—';
   }
   return `${rate.toFixed(1)}%`;
-}
-
-function readAssignee(searchParams: URLSearchParams): string {
-  const assignee = searchParams.get('assignee');
-  if (assignee === null || assignee === '' || assignee === 'all') {
-    return '';
-  }
-  return assignee;
 }
 
 function readPeriod(
@@ -202,20 +193,14 @@ function SummarySkeleton(): JSX.Element {
 export function TodayWorkPage(): JSX.Element {
   const [searchParams, setSearchParams] = useSearchParams();
   const period = readPeriod(searchParams);
-  const assigneeId = readAssignee(searchParams);
   const customerId = searchParams.get('customer') ?? '';
-  const targets = useTodayAssignees();
-  const work = useTodayWork(period.from, period.to, assigneeId, period.valid);
+  const work = useTodayWork(period.from, period.to, period.valid);
 
-  function searchPeriod(from: string, to: string, nextAssigneeId: string): void {
+  function searchPeriod(from: string, to: string): void {
     const next = new URLSearchParams(searchParams);
     next.set('from', from);
     next.set('to', to);
-    if (nextAssigneeId === '') {
-      next.delete('assignee');
-    } else {
-      next.set('assignee', nextAssigneeId);
-    }
+    next.delete('assignee');
     setSearchParams(next, { replace: true, preventScrollReset: true });
   }
 
@@ -267,19 +252,14 @@ export function TodayWorkPage(): JSX.Element {
       <section className={`${pageSurface} grid gap-4 p-5`}>
         <h2 className="text-sm font-medium text-foreground">조회 조건</h2>
         <TodayPeriodForm
-          key={`${period.from}:${period.to}:${assigneeId}:${targets.data?.scope ?? ''}`}
+          key={`${period.from}:${period.to}`}
           from={period.from}
           to={period.to}
-          assigneeId={assigneeId}
-          scope={targets.data?.scope ?? null}
-          assignees={targets.data?.assignees ?? []}
-          targetsPending={targets.isPending}
-          targetsFailed={targets.isError}
           onSearch={searchPeriod}
         />
       </section>
       {summary}
-      <TodayReminderSection assigneeId={assigneeId} onOpenCustomer={openCustomer} />
+      <TodayReminderSection onOpenCustomer={openCustomer} />
       <CustomerDetailDialog customerId={customerId} onClose={closeCustomer} />
     </div>
   );
