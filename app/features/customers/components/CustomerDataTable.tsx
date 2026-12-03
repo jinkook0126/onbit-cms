@@ -21,6 +21,7 @@ import {
 } from '~/components/ui/table';
 import { catalogBadgeVariant } from '~/features/catalog/type';
 import { CUSTOMER_PAGE_SIZE, formatCustomerPhone } from '~/features/customers/type';
+import { formatWon } from '~/lib/money';
 import { focusRing, pageSurface } from '~/lib/styles';
 import { cn } from '~/lib/utils';
 
@@ -98,6 +99,7 @@ const customerColumnWidths = [
   ['status', '5rem'],
   ['registeredOn', '7.5rem'],
   ['contractedOn', '7.5rem'],
+  ['retainerFee', '8.5rem'],
   ['caseType', '7rem'],
   ['nextContactOn', '7.5rem'],
   ['latestConsultation', '11rem'],
@@ -107,6 +109,9 @@ const customerColumnWidths = [
 function customerColumnClassName(columnId: string): string | undefined {
   if (columnId === 'status') {
     return 'text-center';
+  }
+  if (columnId === 'retainerFee') {
+    return 'text-right tabular-nums';
   }
   return undefined;
 }
@@ -292,6 +297,16 @@ function createCustomerColumns(
       enableSorting: true,
       sortDescFirst: true,
     }),
+    columnHelper.accessor('retainerFee', {
+      header: '총 수임료',
+      cell: (context) => {
+        const retainerFee = context.getValue();
+        if (retainerFee === null) {
+          return <UnassignedBadge />;
+        }
+        return formatWon(retainerFee);
+      },
+    }),
     columnHelper.accessor('caseType', {
       header: '사건유형',
       cell: (context) => {
@@ -439,7 +454,7 @@ export function CustomerDataTable({
   return (
     <div className={`${pageSurface} overflow-hidden`} aria-busy={isFetching}>
       <div className="min-h-80">
-        <Table className="min-w-[83rem] table-fixed">
+        <Table className="min-w-[91.5rem] table-fixed">
           <colgroup>
             {customerColumnWidths.map(([columnId, width]) => (
               <col key={columnId} style={{ width }} />

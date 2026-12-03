@@ -302,7 +302,7 @@ function CustomerProfileForm({
             name="retainerFee"
             value={form.retainerFee}
             placeholder="0"
-            disabled={form.isSubmitting || !form.retainFieldsEnabled}
+            disabled={form.isSubmitting || !form.retainerFeeEnabled}
             aria-invalid={form.fieldErrors?.retainerFee ? true : undefined}
             aria-describedby={
               form.fieldErrors?.retainerFee ? `${idPrefix}-retainer-fee-error` : undefined
@@ -372,8 +372,8 @@ export function CustomerProfileDialog({
         <DialogHeader>
           <DialogTitle>{mode === 'create' ? '고객 등록' : '고객 수정'}</DialogTitle>
           <DialogDescription className="sr-only">
-            고객 정보를 입력하고 저장하거나 취소합니다. 상담 상태가 수임일 때 수임날짜와 총 수임료를
-            입력할 수 있습니다.
+            고객 정보를 입력하고 저장하거나 취소합니다. 상담 상태를 수임으로 바꿀 때 수임날짜와 총
+            수임료를 입력합니다. 계약취소 상태에서는 총 수임료를 수정할 수 있습니다.
           </DialogDescription>
         </DialogHeader>
         {open ? (

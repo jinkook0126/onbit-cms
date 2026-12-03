@@ -5,7 +5,6 @@ import {
 import { formatContactDate, parseContactDate } from '~/features/customers/api/customerDates.server';
 import {
   resolveCustomerActor,
-  visibleAssigneeScope,
   visibleAssigneeWhere,
 } from '~/features/customers/api/customerScope.server';
 import { prisma } from '~/lib/db.server';
@@ -15,8 +14,6 @@ import { isUuid } from '~/lib/uuid.server';
 import type { CatalogOptionRef } from '~/features/catalog/type';
 import type { CustomerActor } from '~/features/customers/api/customerScope.server';
 import type {
-  TodayAssigneeOption,
-  TodayAssigneeScope,
   TodayDeposit,
   TodayOverdueCustomer,
   TodayUpcomingPayment,
@@ -30,12 +27,6 @@ export type TodayWorkQuery = {
   to: string;
   assigneeId: string | null;
 };
-
-export type TodayAssigneesResult =
-  | { status: 'ok'; scope: TodayAssigneeScope; assignees: TodayAssigneeOption[] }
-  | { status: 'anonymous' }
-  | { status: 'forbidden' }
-  | { status: 'failed' };
 
 export type TodayWorkResult =
   | {
@@ -238,30 +229,6 @@ async function customerWhereForAssignee(
     return 'invalid';
   }
   return { assigneeId: selected.id };
-}
-
-export async function readTodayAssignees(
-  request: Request,
-): Promise<{ result: TodayAssigneesResult; headers: Headers }> {
-  const { actor, headers } = await resolveCustomerActor(request);
-  if (actor.status !== 'ok') {
-    return { result: actor, headers };
-  }
-
-  try {
-    const [scope, assignees] = await Promise.all([
-      visibleAssigneeScope(actor),
-      prisma.user.findMany({
-        where: await visibleAssigneeWhere(actor),
-        select: { id: true, name: true },
-        orderBy: [{ name: 'asc' }, { createdAt: 'asc' }],
-      }),
-    ]);
-    return { result: { status: 'ok', scope, assignees }, headers };
-  } catch (error) {
-    console.error('조회 대상을 불러오지 못했습니다.', errorCodeLabel(error));
-    return { result: { status: 'failed' }, headers };
-  }
 }
 
 export async function readTodayWork(

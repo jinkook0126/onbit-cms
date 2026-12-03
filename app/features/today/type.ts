@@ -2,24 +2,6 @@ import { isCatalogOptionRef } from '~/features/catalog/type';
 
 import type { CatalogOptionRef } from '~/features/catalog/type';
 
-export const todayAssigneeScopeLabels = {
-  COMPANY: '전체 구성원',
-  TEAM: '전체팀원',
-  SELF: '본인',
-} as const;
-
-export type TodayAssigneeScope = keyof typeof todayAssigneeScopeLabels;
-
-export type TodayAssigneeOption = {
-  id: string;
-  name: string;
-};
-
-export type TodayAssignees = {
-  scope: TodayAssigneeScope;
-  assignees: TodayAssigneeOption[];
-};
-
 export type TodayDepositCategory = 'DEPOSIT' | 'INSTALLMENT' | 'ADJUSTMENT';
 
 export type TodayDeposit = {
@@ -167,24 +149,6 @@ function isTodayUpcomingPayment(value: unknown): value is TodayUpcomingPayment {
 
 function isRetentionRate(value: unknown): value is number | null {
   return value === null || (typeof value === 'number' && Number.isFinite(value));
-}
-
-function isTodayAssigneeScope(value: unknown): value is TodayAssigneeScope {
-  return value === 'COMPANY' || value === 'TEAM' || value === 'SELF';
-}
-
-function isTodayAssigneeOption(value: unknown): value is TodayAssigneeOption {
-  if (!isRecord(value)) {
-    return false;
-  }
-  return typeof value.id === 'string' && value.id.length > 0 && typeof value.name === 'string';
-}
-
-export function isTodayAssignees(value: unknown): value is TodayAssignees {
-  if (!isRecord(value) || !isTodayAssigneeScope(value.scope) || !Array.isArray(value.assignees)) {
-    return false;
-  }
-  return value.assignees.every(isTodayAssigneeOption);
 }
 
 export function isTodayWork(value: unknown): value is TodayWork {
