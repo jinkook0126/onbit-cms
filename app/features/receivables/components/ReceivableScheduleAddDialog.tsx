@@ -25,10 +25,7 @@ import type { JSX, SubmitEvent } from 'react';
 type ReceivableScheduleAddDialogProps = {
   customerId: string;
   hasDeposit: boolean;
-  hasPayment: boolean;
 };
-
-const PAYMENT_EXISTS_MESSAGE = '입금 내역이 있으면 분납 일정을 추가할 수 없습니다.';
 
 type OutsideEvent = {
   preventDefault: () => void;
@@ -47,14 +44,10 @@ function isDatePickerTarget(target: EventTarget | null): boolean {
 export function ReceivableScheduleAddDialog({
   customerId,
   hasDeposit,
-  hasPayment,
 }: ReceivableScheduleAddDialogProps): JSX.Element {
   const form = useReceivableScheduleAddForm(customerId, hasDeposit);
 
   function handleOpenChange(nextOpen: boolean): void {
-    if (hasPayment) {
-      return;
-    }
     if (nextOpen) {
       form.openDialog();
       return;
@@ -75,17 +68,9 @@ export function ReceivableScheduleAddDialog({
 
   return (
     <>
-      <span className="inline-flex" title={hasPayment ? PAYMENT_EXISTS_MESSAGE : undefined}>
-        <Button
-          type="button"
-          variant="outline"
-          size="lg"
-          disabled={hasPayment}
-          onClick={form.openDialog}
-        >
-          일정 추가
-        </Button>
-      </span>
+      <Button type="button" variant="outline" size="lg" onClick={form.openDialog}>
+        일정 추가
+      </Button>
       <Dialog open={form.open} onOpenChange={handleOpenChange}>
         <DialogContent
           showCloseButton={!form.isSubmitting}

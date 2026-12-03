@@ -1,3 +1,4 @@
+import { PencilIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 
@@ -12,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from '~/components/ui/table';
+import { CustomerListEditDialog } from '~/features/customers/components/CustomerListEditDialog';
 import { installmentScheduleLabel } from '~/features/customers/type';
 import { ReceivableAdjustmentDialog } from '~/features/receivables/components/ReceivableAdjustmentDialog';
 import { ReceivableInstallmentDeleteDialog } from '~/features/receivables/components/ReceivableInstallmentDeleteDialog';
@@ -55,12 +57,26 @@ function ReceivableDetailSkeleton(): JSX.Element {
 }
 
 function CustomerSummary({ detail }: { detail: ReceivableDetail }): JSX.Element {
+  const [editingCustomer, setEditingCustomer] = useState(false);
+
   return (
     <section className={`${pageSurface} grid gap-5 p-5`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="grid gap-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-semibold text-foreground">{detail.customer.name}</h2>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              aria-label={`${detail.customer.name} 고객 정보 수정`}
+              onClick={() => {
+                setEditingCustomer(true);
+              }}
+            >
+              <PencilIcon />
+              수정
+            </Button>
             {detail.customer.cancelled ? <Badge variant="destructive">계약취소</Badge> : null}
           </div>
           <p className="text-sm text-muted-foreground">{detail.customer.caseType.name}</p>
@@ -87,7 +103,6 @@ function CustomerSummary({ detail }: { detail: ReceivableDetail }): JSX.Element 
             <ReceivableScheduleAddDialog
               customerId={detail.customer.id}
               hasDeposit={detail.plans.some((plan) => plan.kind === 'DEPOSIT')}
-              hasPayment={detail.payments.length > 0}
             />
           )}
           <ReceivablePaymentDialog customerId={detail.customer.id} plans={detail.plans} />
@@ -112,6 +127,14 @@ function CustomerSummary({ detail }: { detail: ReceivableDetail }): JSX.Element 
         })}
       </dl>
       {detail.customer.cancelled ? <CancellationSummary detail={detail} /> : null}
+      {editingCustomer ? (
+        <CustomerListEditDialog
+          customerId={detail.customer.id}
+          onClose={() => {
+            setEditingCustomer(false);
+          }}
+        />
+      ) : null}
     </section>
   );
 }

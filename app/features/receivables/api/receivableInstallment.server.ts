@@ -149,7 +149,6 @@ export type ReceivableScheduleAddResult =
   | { status: 'forbidden' }
   | { status: 'invalid'; fieldErrors: ReceivableScheduleAddFieldErrors }
   | { status: 'cancelled' }
-  | { status: 'has-payment' }
   | { status: 'not-found' }
   | { status: 'failed' };
 
@@ -216,13 +215,6 @@ export async function createReceivableInstallment(
       if (!customerCase) {
         return { status: 'not-found' } as const;
       }
-      const payment = await tx.installmentPayment.findFirst({
-        where: { installment: { customerCaseId: customerCase.id } },
-        select: { id: true },
-      });
-      if (payment) {
-        return { status: 'has-payment' } as const;
-      }
       const existing = await tx.customerInstallment.findMany({
         where: { customerCaseId: customerCase.id },
         select: { kind: true, sequence: true },
@@ -287,9 +279,6 @@ export async function createReceivableInstallment(
     }
     if (saved.status === 'not-found') {
       return { result: { status: 'not-found' }, headers };
-    }
-    if (saved.status === 'has-payment') {
-      return { result: { status: 'has-payment' }, headers };
     }
     return { result: saved, headers };
   } catch (error) {
