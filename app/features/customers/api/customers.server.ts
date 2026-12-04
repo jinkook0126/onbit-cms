@@ -24,7 +24,8 @@ import {
   MAX_RETAIN_AMOUNT,
   MIN_CUSTOMER_PHONE_LENGTH,
   isCancelledStatus,
-  isLockedCustomerStatus,
+  isContractStatusChoice,
+  isHeldStatus,
   isRetainedStatus,
 } from '~/features/customers/type';
 import { prisma } from '~/lib/db.server';
@@ -406,7 +407,9 @@ const ASSIGNEE_REQUIRED_MESSAGE = '담당을 선택하세요.';
 const ASSIGNEE_INVALID_MESSAGE = '담당을 다시 선택하세요.';
 const FIRST_PROCESSED_INVALID_MESSAGE = 'DB 최초 처리일을 다시 선택하세요.';
 const PROFILE_STATUS_INVALID_MESSAGE = '상담 상태를 선택하세요.';
-const PROFILE_STATUS_LOCKED_MESSAGE = '수임과 계약취소 상태는 바꿀 수 없습니다.';
+const PROFILE_STATUS_CANCELLED_LOCKED_MESSAGE = '계약취소 상태는 바꿀 수 없습니다.';
+const PROFILE_STATUS_CASE_LOCKED_MESSAGE =
+  '계약이 있으면 상담 상태는 수임과 보류만 선택할 수 있습니다.';
 const PROFILE_STATUS_UNAVAILABLE_MESSAGE = '선택할 수 없는 상담 상태입니다.';
 const PROFILE_CASE_TYPE_REQUIRED_MESSAGE = '사건 유형을 선택하세요.';
 const PROFILE_CONTRACTED_ON_REQUIRED_MESSAGE = '수임날짜를 선택하세요.';
@@ -539,6 +542,7 @@ type ProfileCurrent = {
   sourceId: string;
   status: CatalogOptionRef;
   caseTypeIds: (string | null)[];
+  hasCase: boolean;
 };
 
 async function readProfileStatus(
@@ -598,10 +602,17 @@ async function readProfileDraft(
     fieldErrors.statusId = PROFILE_STATUS_UNAVAILABLE_MESSAGE;
   } else if (
     current !== null &&
-    isLockedCustomerStatus(current.status.code) &&
+    isCancelledStatus(current.status.code) &&
     status.code !== current.status.code
   ) {
-    fieldErrors.statusId = PROFILE_STATUS_LOCKED_MESSAGE;
+    fieldErrors.statusId = PROFILE_STATUS_CANCELLED_LOCKED_MESSAGE;
+  } else if (
+    current !== null &&
+    !isCancelledStatus(current.status.code) &&
+    (isRetainedStatus(current.status.code) || current.hasCase) &&
+    !isContractStatusChoice(status)
+  ) {
+    fieldErrors.statusId = PROFILE_STATUS_CASE_LOCKED_MESSAGE;
   }
   if (
     submission.firstProcessedOn !== null &&
@@ -631,7 +642,7 @@ async function readProfileDraft(
     } else if (parseContactDate(submission.contractedOn) === null) {
       fieldErrors.contractedOn = PROFILE_CONTRACTED_ON_INVALID_MESSAGE;
     }
-    if (!alreadyRetained) {
+    if (!alreadyRetained && !current?.hasCase) {
       const feeError = moneyFieldError(
         submission.retainerFee ?? '',
         PROFILE_RETAINER_FEE_REQUIRED_MESSAGE,
@@ -651,6 +662,10 @@ async function readProfileDraft(
       fieldErrors.retainerFee = feeError;
     }
     if (submission.caseTypeId !== null && !caseType) {
+      fieldErrors.caseTypeId = PROFILE_CASE_TYPE_REQUIRED_MESSAGE;
+    }
+  } else if (current?.hasCase) {
+    if (!caseType) {
       fieldErrors.caseTypeId = PROFILE_CASE_TYPE_REQUIRED_MESSAGE;
     }
   } else if (submission.caseTypeId !== null && !caseType) {
@@ -686,7 +701,7 @@ async function readProfileDraft(
   if (contractedOn === null || caseType === null) {
     return { ok: false, fieldErrors };
   }
-  if (alreadyRetained) {
+  if (alreadyRetained || current?.hasCase) {
     return {
       ok: true,
       name,
@@ -842,6 +857,7 @@ export async function updateCustomerProfile(
       sourceId: customer.sourceId,
       status: customer.status,
       caseTypeIds: [customer.caseTypeId, currentCase?.caseTypeId ?? null],
+      hasCase: currentCase !== null,
     });
     if (!draft.ok) {
       return { result: { status: 'invalid', fieldErrors: draft.fieldErrors }, headers };
@@ -882,15 +898,26 @@ export async function updateCustomerProfile(
           firstProcessedOn: draft.firstProcessedOn,
         },
       });
-      if (isRetainedStatus(customer.status.code)) {
-        if (!existingCase || !draft.caseType || !draft.contractedOn) {
+      if (isCancelledStatus(customer.status.code)) {
+        if (draft.retainerFee !== null) {
+          await tx.customerCase.update({
+            where: { customerId: customer.id },
+            data: { retainerFee: draft.retainerFee },
+          });
+        }
+        return;
+      }
+      if (existingCase) {
+        if (!draft.caseType) {
           return;
         }
         await tx.customerCase.update({
           where: { customerId: customer.id },
           data: {
             caseTypeId: draft.caseType.id,
-            contractedOn: draft.contractedOn,
+            ...(isRetainedStatus(draft.status.code) && draft.contractedOn
+              ? { contractedOn: draft.contractedOn }
+              : {}),
           },
         });
         if (existingCase.caseType.id !== draft.caseType.id) {
@@ -904,13 +931,6 @@ export async function updateCustomerProfile(
           });
           await syncLatestNextContact(tx, customer.id);
         }
-        return;
-      }
-      if (isCancelledStatus(customer.status.code) && draft.retainerFee !== null) {
-        await tx.customerCase.update({
-          where: { customerId: customer.id },
-          data: { retainerFee: draft.retainerFee },
-        });
         return;
       }
       if (
@@ -1128,12 +1148,26 @@ export async function updateCustomerStatus(
     if (customer.status.id === statusId) {
       return { result: { status: 'ok', customerStatus: toOptionRef(customer.status) }, headers };
     }
-    if (isLockedCustomerStatus(customer.status.code)) {
+    if (isCancelledStatus(customer.status.code)) {
       return { result: { status: 'locked' }, headers };
     }
     const target = await findCompanyOption('status', actor.companyId, statusId);
-    if (!target || isLockedCustomerStatus(target.code)) {
+    if (!target || isCancelledStatus(target.code)) {
       return { result: { status: 'invalid' }, headers };
+    }
+    const existingCase = await prisma.customerCase.findUnique({
+      where: { customerId: customer.id },
+      select: { id: true },
+    });
+    if (isRetainedStatus(target.code)) {
+      if (!isHeldStatus(customer.status.name) || !existingCase) {
+        return { result: { status: 'invalid' }, headers };
+      }
+    } else if (
+      (isRetainedStatus(customer.status.code) || existingCase !== null) &&
+      !isHeldStatus(target.name)
+    ) {
+      return { result: { status: 'locked' }, headers };
     }
 
     const updated = await prisma.customer.update({
@@ -1340,8 +1374,24 @@ export async function retainCustomer(
         headers,
       };
     }
+    const retainedStatus = await findCompanyStatusByCode(actor.companyId, RETAINED_STATUS_CODE);
+    if (!retainedStatus) {
+      console.error('회사의 수임 상담 상태를 찾지 못했습니다.');
+      return { result: { status: 'failed' }, headers };
+    }
     if (isRetainedStatus(customer.status.code)) {
       return { result: { status: 'ok', customerStatus: toOptionRef(customer.status) }, headers };
+    }
+    const existingCase = await prisma.customerCase.findUnique({
+      where: { customerId: customer.id },
+      select: { id: true },
+    });
+    if (existingCase) {
+      await prisma.customer.update({
+        where: { id: customer.id },
+        data: { statusId: retainedStatus.id },
+      });
+      return { result: { status: 'ok', customerStatus: toOptionRef(retainedStatus) }, headers };
     }
 
     const input = readRetainWrite(submission);
@@ -1355,18 +1405,16 @@ export async function retainCustomer(
         headers,
       };
     }
-    const retainedStatus = await findCompanyStatusByCode(actor.companyId, RETAINED_STATUS_CODE);
-    if (!retainedStatus) {
-      console.error('회사의 수임 상담 상태를 찾지 못했습니다.');
-      return { result: { status: 'failed' }, headers };
-    }
-
     await prisma.$transaction(async (tx) => {
+      const currentCase = await tx.customerCase.findUnique({
+        where: { customerId: customer.id },
+        select: { id: true },
+      });
       const updated = await tx.customer.updateMany({
         where: { id: customer.id, statusId: { not: retainedStatus.id } },
         data: { statusId: retainedStatus.id },
       });
-      if (updated.count !== 1) {
+      if (updated.count !== 1 || currentCase) {
         return;
       }
       await tx.customerCase.create({

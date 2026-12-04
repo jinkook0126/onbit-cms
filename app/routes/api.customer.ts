@@ -19,7 +19,8 @@ const DELETE_FORBIDDEN_MESSAGE = '상담 고객을 삭제할 권한이 없습니
 const DELETE_FAILED_MESSAGE = '상담 고객을 삭제하지 못했습니다. 다시 시도하세요.';
 const RETAINED_STATUS_MESSAGE =
   '선택할 수 없는 상담 상태입니다. 수임은 수임 전환에서, 계약취소는 계약 취소에서 처리하세요.';
-const RETAINED_LOCKED_MESSAGE = '수임과 계약취소 상태는 바꿀 수 없습니다.';
+const RETAINED_LOCKED_MESSAGE =
+  '계약이 있으면 상담 상태는 수임과 보류만 바꿀 수 있습니다. 계약취소 상태는 바꿀 수 없습니다.';
 
 export async function loader({ request, params }: Route.LoaderArgs): Promise<Response> {
   if (request.method !== 'GET') {

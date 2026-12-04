@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { Button } from '~/components/ui/button';
-import { CustomerNextContactField } from '~/features/customers/components/CustomerNextContactField';
+import { DateRangeField } from '~/components/ui/date-range-field';
 
 import type { JSX, SubmitEvent } from 'react';
 
@@ -36,28 +36,16 @@ export function TodayPeriodForm({ from, to, onSearch }: TodayPeriodFormProps): J
   return (
     <form className="grid gap-3" onSubmit={handleSubmit}>
       <div className="flex flex-wrap items-end gap-3">
-        <div className="w-44">
-          <CustomerNextContactField
-            id="today-period-from"
-            label="시작일"
-            value={draftFrom}
+        <div className="w-80">
+          <DateRangeField
+            id="today-period"
+            label="조회 기간"
+            from={draftFrom}
+            to={draftTo}
             invalid={error !== ''}
-            disabled={false}
-            onChange={(value) => {
-              setDraftFrom(value);
-              setError('');
-            }}
-          />
-        </div>
-        <div className="w-44">
-          <CustomerNextContactField
-            id="today-period-to"
-            label="종료일"
-            value={draftTo}
-            invalid={error !== ''}
-            disabled={false}
-            onChange={(value) => {
-              setDraftTo(value);
+            onChange={(nextFrom, nextTo) => {
+              setDraftFrom(nextFrom);
+              setDraftTo(nextTo);
               setError('');
             }}
           />

@@ -7,6 +7,7 @@ import {
   resolveCustomerActor,
   visibleAssigneeWhere,
 } from '~/features/customers/api/customerScope.server';
+import { HELD_STATUS_NAME } from '~/features/customers/type';
 import { prisma } from '~/lib/db.server';
 import { errorCodeLabel } from '~/lib/error.server';
 import { isUuid } from '~/lib/uuid.server';
@@ -137,7 +138,12 @@ async function readSchedule(
   const rows = await prisma.customerInstallment.findMany({
     where: {
       promisedOn: { lte: upcomingEnd },
-      customerCase: { customer: visibility },
+      customerCase: {
+        customer: {
+          ...visibility,
+          status: { is: { name: { not: HELD_STATUS_NAME } } },
+        },
+      },
     },
     select: {
       id: true,
