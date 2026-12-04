@@ -1,6 +1,9 @@
+import { CircleHelpIcon } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 
+import { Button } from '~/components/ui/button';
 import { Skeleton } from '~/components/ui/skeleton';
+import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
 import { CustomerDetailDialog } from '~/features/customers/components/CustomerDetailDialog';
 import { TodayPeriodForm } from '~/features/today/components/TodayPeriodForm';
 import { TodayReminderSection } from '~/features/today/components/TodayReminderSection';
@@ -22,6 +25,7 @@ type WorkStat = {
   label: string;
   value: string;
   emphasize: boolean;
+  hint?: string;
 };
 
 function formatCount(value: number, unit: string): string {
@@ -91,10 +95,34 @@ function followUpStats(work: TodayWork): WorkStat[] {
   ];
 }
 
+function AmountHint({ label, description }: { label: string; description: string }): JSX.Element {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          className="text-muted-foreground"
+          aria-label={`${label} 설명`}
+        >
+          <CircleHelpIcon />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="top" sideOffset={4}>
+        {description}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 function StatValue({ stat, large = false }: { stat: WorkStat; large?: boolean }): JSX.Element {
   return (
     <div className="grid content-start gap-2">
-      <p className="text-sm text-muted-foreground">{stat.label}</p>
+      <div className="flex items-center gap-1">
+        <p className="text-sm text-muted-foreground">{stat.label}</p>
+        {stat.hint ? <AmountHint label={stat.label} description={stat.hint} /> : null}
+      </div>
       <p
         className={cn(
           'leading-none font-semibold tracking-tight text-foreground tabular-nums',
@@ -110,31 +138,61 @@ function StatValue({ stat, large = false }: { stat: WorkStat; large?: boolean })
 
 function MoneySummary({ work }: { work: TodayWork }): JSX.Element {
   const netReceived = work.receivedAmount - work.refundedAmount;
-  const breakdown = [
-    { key: 'totalRetainer', label: '총매출', value: formatWon(work.totalRetainer) },
-    { key: 'receivedAmount', label: '입금액', value: formatWon(work.receivedAmount) },
-    { key: 'refundedAmount', label: '환불액', value: formatWon(work.refundedAmount) },
+  const netSales = work.totalRetainer - work.refundedAmount;
+  const breakdown: WorkStat[] = [
+    {
+      key: 'totalRetainer',
+      label: '총매출',
+      value: formatWon(work.totalRetainer),
+      emphasize: false,
+      hint: '총 수임료',
+    },
+    {
+      key: 'netSales',
+      label: '순매출',
+      value: formatWon(netSales),
+      emphasize: netSales < 0,
+      hint: '총매출 - 환불액',
+    },
+    {
+      key: 'receivedAmount',
+      label: '입금액',
+      value: formatWon(work.receivedAmount),
+      emphasize: false,
+    },
+    {
+      key: 'refundedAmount',
+      label: '환불액',
+      value: formatWon(work.refundedAmount),
+      emphasize: false,
+    },
   ];
   return (
-    <section className={cn(pageSurface, 'grid content-start gap-6 p-5')}>
+    <section className={cn(pageSurface, 'grid min-w-0 content-start gap-6 p-5')}>
       <h2 className="text-base font-semibold text-foreground">매출 및 입금 현황</h2>
-      <div className="flex items-end justify-between gap-4">
-        <StatValue
-          large
-          stat={{
-            key: 'netReceivedAmount',
-            label: '순 입금액',
-            value: formatWon(netReceived),
-            emphasize: netReceived < 0,
-          }}
-        />
-        <p className="pb-1 text-sm text-muted-foreground">입금액 - 환불액</p>
-      </div>
-      <div className="grid grid-cols-1 gap-4 border-t border-border pt-5 sm:grid-cols-3">
+      <StatValue
+        large
+        stat={{
+          key: 'netReceivedAmount',
+          label: '순 입금액',
+          value: formatWon(netReceived),
+          emphasize: netReceived < 0,
+          hint: '입금액 - 환불액',
+        }}
+      />
+      <div className="grid grid-cols-4 gap-x-3 border-t border-border pt-5">
         {breakdown.map((item) => (
-          <div key={item.key} className="grid content-start gap-2">
-            <p className="text-sm text-muted-foreground">{item.label}</p>
-            <p className="text-xl leading-none font-semibold tracking-tight text-foreground tabular-nums">
+          <div key={item.key} className="@container grid min-w-0 content-start gap-2">
+            <div className="flex h-6 min-w-0 items-center gap-1">
+              <p className="truncate text-sm text-muted-foreground">{item.label}</p>
+              {item.hint ? <AmountHint label={item.label} description={item.hint} /> : null}
+            </div>
+            <p
+              className={cn(
+                'text-[clamp(0.625rem,10cqi,1rem)] leading-none font-semibold tracking-tight whitespace-nowrap tabular-nums',
+                item.emphasize ? 'text-destructive' : 'text-foreground',
+              )}
+            >
               {item.value}
             </p>
           </div>
@@ -146,7 +204,7 @@ function MoneySummary({ work }: { work: TodayWork }): JSX.Element {
 
 function WorkSummary({ work }: { work: TodayWork }): JSX.Element {
   return (
-    <section className={cn(pageSurface, 'grid content-start gap-6 p-5')}>
+    <section className={cn(pageSurface, 'grid min-w-0 content-start gap-6 p-5')}>
       <h2 className="text-base font-semibold text-foreground">업무 처리 현황</h2>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         {performanceStats(work).map((stat) => (
@@ -165,16 +223,17 @@ function WorkSummary({ work }: { work: TodayWork }): JSX.Element {
 function SummarySkeleton(): JSX.Element {
   return (
     <div className="grid gap-5 lg:grid-cols-2" aria-hidden="true">
-      <section className={cn(pageSurface, 'grid gap-5 p-5')}>
+      <section className={cn(pageSurface, 'grid min-w-0 gap-5 p-5')}>
         <Skeleton className="h-5 w-36" />
         <Skeleton className="h-16 w-48" />
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-4 gap-6">
+          <Skeleton className="h-12" />
           <Skeleton className="h-12" />
           <Skeleton className="h-12" />
           <Skeleton className="h-12" />
         </div>
       </section>
-      <section className={cn(pageSurface, 'grid gap-5 p-5')}>
+      <section className={cn(pageSurface, 'grid min-w-0 gap-5 p-5')}>
         <Skeleton className="h-5 w-32" />
         <div className="grid grid-cols-3 gap-4">
           <Skeleton className="h-12" />

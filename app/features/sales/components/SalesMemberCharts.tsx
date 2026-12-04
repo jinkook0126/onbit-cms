@@ -76,10 +76,10 @@ export function SalesMemberCharts({ teamName, members }: SalesMemberChartsProps)
     <div className="grid items-start gap-5 lg:grid-cols-2">
       <section className={cn(pageSurface, 'grid gap-4 p-5')}>
         <div className="grid gap-1">
-          <h2 className="text-base font-semibold text-foreground">{teamName} 매출</h2>
-          <p className={sectionDescription}>기간 안에 계약한 수임료 합계입니다.</p>
+          <h2 className="text-base font-semibold text-foreground">{teamName} 순매출</h2>
+          <p className={sectionDescription}>기간 안의 총 수임료에서 환불액을 뺀 금액입니다.</p>
         </div>
-        <MemberBars rows={salesRows} label={`${teamName} 팀원별 매출`} />
+        <MemberBars rows={salesRows} label={`${teamName} 팀원별 순매출`} />
       </section>
       <section className={cn(pageSurface, 'grid gap-4 p-5')}>
         <div className="grid gap-1">
