@@ -3,7 +3,11 @@ import {
   customerVisibilityWhere,
   resolveCustomerActor,
 } from '~/features/customers/api/customerScope.server';
-import { MAX_CUSTOMER_KEYWORD_LENGTH } from '~/features/customers/type';
+import {
+  HELD_STATUS_NAME,
+  MAX_CUSTOMER_KEYWORD_LENGTH,
+  isHeldStatus,
+} from '~/features/customers/type';
 import { RECEIVABLE_PAGE_SIZE, receivableInstallmentStatus } from '~/features/receivables/type';
 import { prisma } from '~/lib/db.server';
 import { errorCodeLabel } from '~/lib/error.server';
@@ -148,12 +152,14 @@ async function readScopedReceivables(
 ): Promise<{ receivables: ReceivableListItem[]; total: number }> {
   const keyword = query.keyword.trim().slice(0, MAX_CUSTOMER_KEYWORD_LENGTH);
   const promisedOn = promisedOnFilter(query.from, query.to);
+  const excludeHeld = query.status === 'OVERDUE' || query.status === 'SCHEDULED';
   const where: Prisma.CustomerInstallmentWhereInput = {
     ...(promisedOn === undefined ? {} : { promisedOn }),
     customerCase: {
       customer: {
         ...visibility,
         ...(keyword ? keywordWhere(query.field, keyword) : {}),
+        ...(excludeHeld ? { status: { is: { name: { not: HELD_STATUS_NAME } } } } : {}),
       },
     },
   };
@@ -271,7 +277,7 @@ export async function readReceivableSchedule(
         receivedAmount: true,
         customerCase: {
           select: {
-            customer: { select: { id: true, name: true } },
+            customer: { select: { id: true, name: true, status: { select: { name: true } } } },
           },
         },
       },
@@ -281,16 +287,21 @@ export async function readReceivableSchedule(
         { id: 'asc' },
       ],
     });
-    const receivables = rows.map((row) => {
+    const receivables = rows.flatMap((row) => {
       const remainingAmount = Math.max(row.scheduledAmount - row.receivedAmount, 0);
-      return {
-        id: row.id,
-        customerId: row.customerCase.customer.id,
-        customerName: row.customerCase.customer.name,
-        kind: row.kind,
-        sequence: row.sequence,
-        status: receivableInstallmentStatus(promisedOn, remainingAmount, today),
-      };
+      if (isHeldStatus(row.customerCase.customer.status.name) && remainingAmount > 0) {
+        return [];
+      }
+      return [
+        {
+          id: row.id,
+          customerId: row.customerCase.customer.id,
+          customerName: row.customerCase.customer.name,
+          kind: row.kind,
+          sequence: row.sequence,
+          status: receivableInstallmentStatus(promisedOn, remainingAmount, today),
+        },
+      ];
     });
     return { result: { status: 'ok', receivables }, headers };
   } catch (error) {
@@ -366,7 +377,7 @@ export async function readReceivableCalendar(
         receivedAmount: true,
         customerCase: {
           select: {
-            customer: { select: { id: true, name: true } },
+            customer: { select: { id: true, name: true, status: { select: { name: true } } } },
           },
         },
       },
@@ -380,6 +391,9 @@ export async function readReceivableCalendar(
       const date = formatPromisedOn(row.promisedOn);
       const customer = row.customerCase.customer;
       const remainingAmount = Math.max(row.scheduledAmount - row.receivedAmount, 0);
+      if (isHeldStatus(customer.status.name) && remainingAmount > 0) {
+        continue;
+      }
       const overdue = receivableInstallmentStatus(date, remainingAmount, today) === 'OVERDUE';
       const people =
         peopleByDate.get(date) ??

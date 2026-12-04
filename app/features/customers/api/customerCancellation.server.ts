@@ -13,7 +13,6 @@ import {
   MAX_CANCEL_REASON_LENGTH,
   MAX_CONSULTATION_CONTENT_LENGTH,
   MAX_RETAIN_AMOUNT,
-  isRetainedStatus,
 } from '~/features/customers/type';
 import { prisma } from '~/lib/db.server';
 import { errorCodeLabel } from '~/lib/error.server';
@@ -107,9 +106,6 @@ export async function cancelCustomerContract(
     const customer = await readAccessibleCustomer(actor, customerId);
     if (!customer) {
       return { result: { status: 'not-found' }, headers };
-    }
-    if (!isRetainedStatus(customer.status.code)) {
-      return { result: { status: 'unavailable' }, headers };
     }
     const cancelledStatus = await findCompanyStatusByCode(actor.companyId, CANCELLED_STATUS_CODE);
     if (!cancelledStatus) {

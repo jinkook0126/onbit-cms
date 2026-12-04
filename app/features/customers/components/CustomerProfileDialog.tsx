@@ -37,8 +37,11 @@ type OutsideEvent = {
   target: EventTarget | null;
 };
 
-function isDatePickerTarget(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest('[data-slot="popover-content"]') !== null;
+function isPortaledFieldTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest('[data-slot="popover-content"], [data-slot="select-content"]') !== null
+  );
 }
 
 type CustomerProfileDialogProps = {
@@ -231,7 +234,7 @@ function CustomerProfileForm({
             >
               <SelectValue placeholder="상담 상태를 선택하세요" />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent position="popper">
               {form.statusOptions.map((item) => (
                 <SelectItem key={item.id} value={item.id}>
                   {item.name}
@@ -356,7 +359,7 @@ export function CustomerProfileDialog({
   }
 
   function preventOutsideDismiss(event: OutsideEvent): void {
-    if (submitting || isDatePickerTarget(event.target)) {
+    if (submitting || isPortaledFieldTarget(event.target)) {
       event.preventDefault();
     }
   }

@@ -18,11 +18,7 @@ import { CustomerConsultationList } from '~/features/customers/components/Custom
 import { CustomerProfileDialog } from '~/features/customers/components/CustomerProfileDialog';
 import { useCustomerConsultations } from '~/features/customers/hooks/useCustomerConsultations';
 import { useCustomerDetail } from '~/features/customers/hooks/useCustomerDetail';
-import {
-  formatCustomerPhone,
-  isCancelledStatus,
-  isRetainedStatus,
-} from '~/features/customers/type';
+import { formatCustomerPhone, isCancelledStatus } from '~/features/customers/type';
 import { receivableDetailPath } from '~/features/receivables/type';
 import { readQueryError } from '~/lib/formError';
 import { formatWon } from '~/lib/money';
@@ -51,8 +47,11 @@ function formatCalendarDay(value: string): string {
   return `${year}. ${month}. ${day}.`;
 }
 
-function isDatePickerTarget(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest('[data-slot="popover-content"]') !== null;
+function isPortaledFieldTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest('[data-slot="popover-content"], [data-slot="select-content"]') !== null
+  );
 }
 
 function DetailValue({ value }: { value: string | null }): JSX.Element {
@@ -117,7 +116,7 @@ export function CustomerDetailDialog({
   const consultations = useCustomerConsultations(customerId, open && customer.isSuccess);
 
   function preventOutsideDismiss(event: OutsideEvent): void {
-    if (isDatePickerTarget(event.target)) {
+    if (isPortaledFieldTarget(event.target)) {
       event.preventDefault();
     }
   }
@@ -146,11 +145,10 @@ export function CustomerDetailDialog({
           >
             수정
           </Button>
-          {isRetainedStatus(customer.data.status.code) ? (
+          {customer.data.contractedOn !== null && !isCancelledStatus(customer.data.status.code) ? (
             <CancelContractButton customerId={customer.data.id} />
           ) : null}
-          {isRetainedStatus(customer.data.status.code) ||
-          isCancelledStatus(customer.data.status.code) ? (
+          {customer.data.contractedOn !== null ? (
             <Button
               type="button"
               variant="outline"

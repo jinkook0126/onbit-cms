@@ -131,9 +131,10 @@ async function readMemberStats(
   const processedCount = new Map<string, number>();
   const retainedCount = new Map<string, number>();
   const sales = new Map<string, number>();
+  const refunds = new Map<string, number>();
 
   if (memberIds.length > 0) {
-    const [processedRows, retainedRows] = await Promise.all([
+    const [processedRows, retainedRows, caseRefundRows, paymentRefundRows] = await Promise.all([
       prisma.customer.findMany({
         where: {
           companyId,
@@ -152,6 +153,38 @@ async function readMemberStats(
           customer: { select: { assigneeId: true } },
         },
       }),
+      prisma.customerCase.findMany({
+        where: {
+          refundCompletedOn: period,
+          customer: { companyId, assigneeId: { in: memberIds } },
+        },
+        select: {
+          refundedAmount: true,
+          customer: { select: { assigneeId: true } },
+        },
+      }),
+      prisma.installmentRefund.findMany({
+        where: {
+          refundedOn: period,
+          payment: {
+            installment: {
+              customerCase: { customer: { companyId, assigneeId: { in: memberIds } } },
+            },
+          },
+        },
+        select: {
+          amount: true,
+          payment: {
+            select: {
+              installment: {
+                select: {
+                  customerCase: { select: { customer: { select: { assigneeId: true } } } },
+                },
+              },
+            },
+          },
+        },
+      }),
     ]);
     for (const row of processedRows) {
       if (row.assigneeId === null) {
@@ -167,12 +200,26 @@ async function readMemberStats(
       retainedCount.set(assigneeId, (retainedCount.get(assigneeId) ?? 0) + 1);
       sales.set(assigneeId, (sales.get(assigneeId) ?? 0) + row.retainerFee);
     }
+    for (const row of caseRefundRows) {
+      const assigneeId = row.customer.assigneeId;
+      if (assigneeId === null) {
+        continue;
+      }
+      refunds.set(assigneeId, (refunds.get(assigneeId) ?? 0) + (row.refundedAmount ?? 0));
+    }
+    for (const row of paymentRefundRows) {
+      const assigneeId = row.payment.installment.customerCase.customer.assigneeId;
+      if (assigneeId === null) {
+        continue;
+      }
+      refunds.set(assigneeId, (refunds.get(assigneeId) ?? 0) + row.amount);
+    }
   }
 
   return members.map((member) => ({
     id: member.id,
     name: member.name,
-    sales: sales.get(member.id) ?? 0,
+    sales: (sales.get(member.id) ?? 0) - (refunds.get(member.id) ?? 0),
     retentionRate: retentionRate(
       retainedCount.get(member.id) ?? 0,
       processedCount.get(member.id) ?? 0,

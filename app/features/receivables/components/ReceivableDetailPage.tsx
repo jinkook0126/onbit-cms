@@ -23,7 +23,10 @@ import { ReceivableRefundDialog } from '~/features/receivables/components/Receiv
 import { ReceivableScheduleAddDialog } from '~/features/receivables/components/ReceivableScheduleAddDialog';
 import { ReceivableStatusBadge } from '~/features/receivables/components/ReceivableStatusBadge';
 import { useReceivableDetail } from '~/features/receivables/hooks/useReceivableDetail';
-import { defaultAdjustedRetainer } from '~/features/receivables/type';
+import {
+  defaultAdjustedRetainer,
+  receivableCashflowDirectionLabels,
+} from '~/features/receivables/type';
 import { readQueryError } from '~/lib/formError';
 import { formatWon } from '~/lib/money';
 import { pageAlert, pageSurface } from '~/lib/styles';
@@ -164,15 +167,7 @@ function CancellationSummary({ detail }: { detail: ReceivableDetail }): JSX.Elem
               {formatWon(customer.expectedRefundAmount)}
             </span>
           </p>
-          {refundCompleted ? (
-            <p className="text-sm font-medium text-foreground">
-              환불완료{' '}
-              <time dateTime={customer.refundCompletedOn ?? undefined}>
-                {customer.refundCompletedOn}
-              </time>{' '}
-              <span className="tabular-nums">{formatWon(customer.refundedAmount ?? 0)}</span>
-            </p>
-          ) : (
+          {refundCompleted ? null : (
             <ReceivableRefundDialog
               key={String(customer.expectedRefundAmount)}
               customerId={customer.id}
@@ -342,34 +337,43 @@ function PlanTable({
 function PaymentTable({ payments }: { payments: ReceivableDetail['payments'] }): JSX.Element {
   return (
     <section className="grid gap-3">
-      <h2 className="text-base font-semibold text-foreground">입금 내역</h2>
+      <h2 className="text-base font-semibold text-foreground">입/출금 내역</h2>
       <div className={`${pageSurface} overflow-hidden`}>
         <Table>
-          <caption className="sr-only">입금 내역</caption>
+          <caption className="sr-only">입출금 내역</caption>
           <TableHeader>
             <TableRow className="border-border hover:bg-card">
-              <TableHead className="font-semibold">입금일</TableHead>
+              <TableHead className="font-semibold">일자</TableHead>
+              <TableHead className="font-semibold">입출금</TableHead>
               <TableHead className="font-semibold">구분</TableHead>
-              <TableHead className="text-right font-semibold">입금액</TableHead>
+              <TableHead className="text-right font-semibold">금액</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {payments.length > 0 ? (
-              payments.map((payment) => (
-                <TableRow key={payment.id}>
-                  <TableCell>
-                    <time dateTime={payment.paidOn}>{payment.paidOn}</time>
-                  </TableCell>
-                  <TableCell>{installmentScheduleLabel(payment)}</TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatWon(payment.amount)}
-                  </TableCell>
-                </TableRow>
-              ))
+              payments.map((payment) => {
+                const outgoing = payment.direction === 'OUT';
+                return (
+                  <TableRow key={payment.id}>
+                    <TableCell>
+                      <time dateTime={payment.transactedOn}>{payment.transactedOn}</time>
+                    </TableCell>
+                    <TableCell className={outgoing ? 'text-destructive' : undefined}>
+                      {receivableCashflowDirectionLabels[payment.direction]}
+                    </TableCell>
+                    <TableCell>{payment.schedule}</TableCell>
+                    <TableCell
+                      className={cn('text-right tabular-nums', outgoing && 'text-destructive')}
+                    >
+                      {formatWon(payment.amount)}
+                    </TableCell>
+                  </TableRow>
+                );
+              })
             ) : (
               <TableRow>
-                <TableCell colSpan={3} className="h-32 text-center text-muted-foreground">
-                  등록된 입금 내역이 없습니다.
+                <TableCell colSpan={4} className="h-32 text-center text-muted-foreground">
+                  등록된 입출금 내역이 없습니다.
                 </TableCell>
               </TableRow>
             )}

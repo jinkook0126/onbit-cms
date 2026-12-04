@@ -21,8 +21,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-function isCount(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+function isAmount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value);
 }
 
 function isRate(value: unknown): value is number | null {
@@ -44,7 +44,7 @@ function isSalesMember(value: unknown): value is SalesMember {
     typeof value.id === 'string' &&
     value.id.length > 0 &&
     typeof value.name === 'string' &&
-    isCount(value.sales) &&
+    isAmount(value.sales) &&
     isRate(value.retentionRate)
   );
 }

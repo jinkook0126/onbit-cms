@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import { Button } from '~/components/ui/button';
+import { DateRangeField } from '~/components/ui/date-range-field';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
 import {
@@ -10,7 +11,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '~/components/ui/select';
-import { CustomerNextContactField } from '~/features/customers/components/CustomerNextContactField';
 import {
   MAX_CUSTOMER_KEYWORD_LENGTH,
   customerPhoneDigits,
@@ -120,28 +120,16 @@ export function CustomerSearchForm({ values, onSearch }: CustomerSearchFormProps
         <Button type="submit">검색</Button>
       </div>
       <div className="flex flex-wrap items-end gap-3">
-        <div className="w-44">
-          <CustomerNextContactField
-            id="customer-search-from"
-            label="등록일 시작"
-            value={draftFrom}
+        <div className="w-80">
+          <DateRangeField
+            id="customer-search-registered"
+            label="등록일"
+            from={draftFrom}
+            to={draftTo}
             invalid={rangeError !== ''}
-            disabled={false}
-            onChange={(value) => {
-              setDraftFrom(value);
-              setRangeError('');
-            }}
-          />
-        </div>
-        <div className="w-44">
-          <CustomerNextContactField
-            id="customer-search-to"
-            label="등록일 종료"
-            value={draftTo}
-            invalid={rangeError !== ''}
-            disabled={false}
-            onChange={(value) => {
-              setDraftTo(value);
+            onChange={(nextFrom, nextTo) => {
+              setDraftFrom(nextFrom);
+              setDraftTo(nextTo);
               setRangeError('');
             }}
           />

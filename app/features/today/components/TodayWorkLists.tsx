@@ -29,7 +29,7 @@ type TodayWorkListsProps = {
   upcomingPayments: TodayUpcomingPayment[];
 };
 
-const workListCard = 'h-auto max-h-168 min-h-0 gap-0 overflow-hidden py-0 shadow-none';
+const workListCard = 'h-full max-h-96 min-h-0 gap-0 overflow-hidden py-0 shadow-none';
 const labelCell = 'h-auto px-4 py-3 text-left text-sm font-medium text-foreground';
 const valueCell = 'truncate px-4 py-3 text-left align-middle';
 const amountCell = 'px-4 py-3 text-right align-middle whitespace-nowrap tabular-nums';
@@ -227,9 +227,9 @@ function ScheduleList({
       <CardHeader className="shrink-0 px-5 pt-5 pb-3">
         <CardTitle>미납/납부 예정</CardTitle>
       </CardHeader>
-      <CardContent className="flex min-h-0 flex-1 flex-col px-0 pb-4">
-        <Tabs defaultValue="overdue" className="min-h-0 flex-1">
-          <div className="px-5">
+      <CardContent className="flex min-h-0 flex-1 flex-col overflow-hidden px-0 pb-2">
+        <Tabs defaultValue="overdue" className="min-h-0 flex-1 overflow-hidden">
+          <div className="shrink-0 px-5">
             <TabsList>
               <TabsTrigger value="overdue">미납 {overdueCustomers.length}</TabsTrigger>
               <TabsTrigger value="upcoming">납부예정 {upcomingPayments.length}</TabsTrigger>
@@ -253,7 +253,7 @@ export function TodayWorkLists({
   upcomingPayments,
 }: TodayWorkListsProps): JSX.Element {
   return (
-    <section className="grid items-start gap-5 lg:grid-cols-2">
+    <section className="grid items-stretch gap-5 lg:grid-cols-2">
       <h2 className="sr-only">입금과 납부 일정</h2>
       <DepositList deposits={deposits} />
       <ScheduleList overdueCustomers={overdueCustomers} upcomingPayments={upcomingPayments} />

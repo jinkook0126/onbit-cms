@@ -124,11 +124,18 @@ export type ReceivablePlanItem = {
   status: ReceivableStatus;
 };
 
+export const receivableCashflowDirectionLabels = {
+  IN: '입금',
+  OUT: '출금',
+} as const;
+
+export type ReceivableCashflowDirection = keyof typeof receivableCashflowDirectionLabels;
+
 export type ReceivablePaymentItem = {
   id: string;
-  paidOn: string;
-  kind: InstallmentKind;
-  sequence: number;
+  transactedOn: string;
+  direction: ReceivableCashflowDirection;
+  schedule: string;
   amount: number;
 };
 
@@ -282,15 +289,20 @@ function isReceivablePlanItem(value: unknown): value is ReceivablePlanItem {
   );
 }
 
+function isReceivableCashflowDirection(value: unknown): value is ReceivableCashflowDirection {
+  return value === 'IN' || value === 'OUT';
+}
+
 function isReceivablePaymentItem(value: unknown): value is ReceivablePaymentItem {
   if (!isRecord(value)) {
     return false;
   }
   return (
     typeof value.id === 'string' &&
-    isDateText(value.paidOn) &&
-    isInstallmentKind(value.kind) &&
-    isCount(value.sequence) &&
+    isDateText(value.transactedOn) &&
+    isReceivableCashflowDirection(value.direction) &&
+    typeof value.schedule === 'string' &&
+    value.schedule.length > 0 &&
     isCount(value.amount)
   );
 }
@@ -478,10 +490,7 @@ export function isReceivableScheduleAddResponse(
   if (value.formError !== undefined && typeof value.formError !== 'string') {
     return false;
   }
-  if (
-    value.fieldErrors !== undefined &&
-    !isReceivableScheduleAddFieldErrors(value.fieldErrors)
-  ) {
+  if (value.fieldErrors !== undefined && !isReceivableScheduleAddFieldErrors(value.fieldErrors)) {
     return false;
   }
   return true;

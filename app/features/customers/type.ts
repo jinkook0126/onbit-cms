@@ -87,12 +87,22 @@ export const customerSearchFieldLabels = {
   assignee: '담당',
 } as const;
 
+export const HELD_STATUS_NAME = '보류';
+
 export function isRetainedStatus(code: string | null): boolean {
   return code === RETAINED_STATUS_CODE;
 }
 
 export function isCancelledStatus(code: string | null): boolean {
   return code === CANCELLED_STATUS_CODE;
+}
+
+export function isHeldStatus(name: string | null): boolean {
+  return name === HELD_STATUS_NAME;
+}
+
+export function isContractStatusChoice(status: { code: string | null; name: string }): boolean {
+  return isRetainedStatus(status.code) || isHeldStatus(status.name);
 }
 
 export function isLockedCustomerStatus(code: string | null): boolean {

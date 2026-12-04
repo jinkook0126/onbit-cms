@@ -8,7 +8,7 @@ import {
   readAccessibleCustomer,
   resolveCustomerActor,
 } from '~/features/customers/api/customerScope.server';
-import { isCancelledStatus } from '~/features/customers/type';
+import { installmentScheduleLabel, isCancelledStatus } from '~/features/customers/type';
 import { receivableInstallmentStatus } from '~/features/receivables/type';
 import { prisma } from '~/lib/db.server';
 import { errorCodeLabel } from '~/lib/error.server';
@@ -105,7 +105,7 @@ export async function readReceivableDetail(
         status: receivableInstallmentStatus(installment.promisedOn, remainingAmount, today),
       };
     });
-    const payments = await prisma.installmentPayment.findMany({
+    const paymentRows = await prisma.installmentPayment.findMany({
       where: { installment: { customerCase: { customerId: customer.id } } },
       select: {
         id: true,
@@ -114,6 +114,31 @@ export async function readReceivableDetail(
         installment: { select: { kind: true, sequence: true } },
       },
       orderBy: [{ paidOn: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+    });
+    const payments: ReceivablePaymentItem[] = paymentRows.map((payment) => ({
+      id: payment.id,
+      transactedOn: formatContactDate(payment.paidOn),
+      direction: 'IN',
+      schedule: installmentScheduleLabel(payment.installment),
+      amount: payment.amount,
+    }));
+    if (customerCase.refundCompletedOn !== null && customerCase.refundedAmount !== null) {
+      payments.push({
+        id: `refund-${customer.id}`,
+        transactedOn: formatContactDate(customerCase.refundCompletedOn),
+        direction: 'OUT',
+        schedule: '환불',
+        amount: customerCase.refundedAmount,
+      });
+    }
+    payments.sort((left, right) => {
+      if (left.transactedOn !== right.transactedOn) {
+        return left.transactedOn < right.transactedOn ? 1 : -1;
+      }
+      if (left.direction !== right.direction) {
+        return left.direction === 'OUT' ? -1 : 1;
+      }
+      return left.id < right.id ? 1 : -1;
     });
     const received = summarizeInstallments(customerCase.retainerFee, installments);
     return {
@@ -144,13 +169,7 @@ export async function readReceivableDetail(
             : null,
         },
         plans,
-        payments: payments.map((payment) => ({
-          id: payment.id,
-          paidOn: formatContactDate(payment.paidOn),
-          kind: payment.installment.kind,
-          sequence: payment.installment.sequence,
-          amount: payment.amount,
-        })),
+        payments,
       },
       headers,
     };
