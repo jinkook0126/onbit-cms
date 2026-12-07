@@ -1,3 +1,4 @@
+import { REFERRAL_SOURCE_CODE } from '~/features/catalog/defaults';
 import {
   catalogOptionRefSelect,
   toOptionRef,
@@ -268,7 +269,11 @@ export async function readTodayWork(
     const [processedCount, retained, cancelledCount, refundedAmount, deposits, schedule] =
       await Promise.all([
         prisma.customer.count({
-          where: { ...visibility, firstProcessedOn: period },
+          where: {
+            ...visibility,
+            firstProcessedOn: period,
+            source: { isNot: { code: REFERRAL_SOURCE_CODE } },
+          },
         }),
         prisma.customerCase.aggregate({
           where: { contractedOn: period, customer: visibility },

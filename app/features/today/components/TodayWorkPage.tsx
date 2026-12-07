@@ -62,6 +62,7 @@ function performanceStats(work: TodayWork): WorkStat[] {
       label: 'DB 처리',
       value: formatCount(work.processedCount, '건'),
       emphasize: false,
+      hint: '유입처가 거래처 소개인 고객은 제외합니다.',
     },
     {
       key: 'retainedCount',
