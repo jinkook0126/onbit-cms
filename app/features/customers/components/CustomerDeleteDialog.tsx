@@ -51,8 +51,8 @@ export function CustomerDeleteDialog({
         <DialogHeader>
           <DialogTitle>고객 삭제</DialogTitle>
           <DialogDescription>
-            {customer ? `${customer.name} 고객을 삭제합니다.` : '고객을 삭제합니다.'} 상담 이력과 수임
-            정보도 함께 삭제됩니다.
+            {customer ? `${customer.name} 고객을 삭제합니다.` : '고객을 삭제합니다.'} 상담 이력,
+            분납계획 메모, 수임 정보도 함께 삭제됩니다.
           </DialogDescription>
         </DialogHeader>
         {deletion.isError ? (

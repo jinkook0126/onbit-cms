@@ -5,6 +5,7 @@ import { Button } from '~/components/ui/button';
 import { Skeleton } from '~/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '~/components/ui/tabs';
 import { CustomerAssigneeBulkDialog } from '~/features/customers/components/CustomerAssigneeBulkDialog';
+import { CustomerCaseTypeFilter } from '~/features/customers/components/CustomerCaseTypeFilter';
 import { CustomerDataTable } from '~/features/customers/components/CustomerDataTable';
 import { CustomerDeleteDialog } from '~/features/customers/components/CustomerDeleteDialog';
 import { CustomerDetailDialog } from '~/features/customers/components/CustomerDetailDialog';
@@ -17,6 +18,7 @@ import { CustomerSourceFilter } from '~/features/customers/components/CustomerSo
 import { CustomerStatusFilter } from '~/features/customers/components/CustomerStatusFilter';
 import { useCustomerFavorite } from '~/features/customers/hooks/useCustomerFavorite';
 import { useCustomerList } from '~/features/customers/hooks/useCustomerList';
+import { useCustomerListExport } from '~/features/customers/hooks/useCustomerListExport';
 import {
   customerPhoneDigits,
   isCatalogOptionParam,
@@ -26,6 +28,7 @@ import {
   parseCustomerSearchField,
   parseCustomerSortDirection,
   parseCustomerSortField,
+  seoulCalendarToday,
 } from '~/features/customers/type';
 import { readQueryError } from '~/lib/formError';
 import { pageAlert, pageSurface } from '~/lib/styles';
@@ -67,6 +70,7 @@ const emptyListParams: CustomerListParams = {
   keyword: '',
   statusId: null,
   sourceId: null,
+  caseTypeId: null,
   from: '',
   to: '',
   sort: { field: 'registered', direction: 'desc' },
@@ -80,10 +84,12 @@ function readListParams(
   const field = parseCustomerSearchField(searchParams.get('field'));
   const statusParam = searchParams.get('status');
   const sourceParam = searchParams.get('source');
+  const caseTypeParam = searchParams.get('caseType');
   const fromRaw = searchParams.get('from');
   const toRaw = searchParams.get('to');
-  const from = parseCustomerDate(fromRaw);
-  const to = parseCustomerDate(toRaw);
+  const today = seoulCalendarToday();
+  const from = fromRaw === null && toRaw === null ? today : parseCustomerDate(fromRaw);
+  const to = fromRaw === null && toRaw === null ? today : parseCustomerDate(toRaw);
   const sortField = parseCustomerSortField(searchParams.get('sort'));
   const sortDirection = parseCustomerSortDirection(searchParams.get('order'));
   const view = parseCustomerListView(searchParams.get('view'));
@@ -95,7 +101,8 @@ function readListParams(
     sortDirection === null ||
     view === null ||
     !isCatalogOptionParam(sourceParam) ||
-    !isCatalogOptionParam(statusParam)
+    !isCatalogOptionParam(statusParam) ||
+    !isCatalogOptionParam(caseTypeParam)
   ) {
     return { valid: false };
   }
@@ -109,6 +116,7 @@ function readListParams(
       keyword: searchParams.get('q') ?? '',
       statusId: parseCatalogOptionParam(statusParam),
       sourceId: parseCatalogOptionParam(sourceParam),
+      caseTypeId: parseCatalogOptionParam(caseTypeParam),
       from,
       to,
       sort: { field: sortField, direction: sortDirection },
@@ -131,6 +139,7 @@ export function CustomerListPage(): JSX.Element {
   const customerId = searchParams.get('customer') ?? '';
   const customers = useCustomerList(listParams, filters.valid);
   const favorite = useCustomerFavorite();
+  const customerExport = useCustomerListExport(listParams);
 
   function replaceParams(
     update: (params: URLSearchParams) => void,
@@ -157,6 +166,17 @@ export function CustomerListPage(): JSX.Element {
       }
       params.set('from', next.from);
       params.set('to', next.to);
+      params.delete('page');
+    });
+  }
+
+  function changeCaseType(nextCaseTypeId: string | null): void {
+    replaceParams((params) => {
+      if (nextCaseTypeId === null) {
+        params.delete('caseType');
+      } else {
+        params.set('caseType', nextCaseTypeId);
+      }
       params.delete('page');
     });
   }
@@ -240,6 +260,7 @@ export function CustomerListPage(): JSX.Element {
     listParams.keyword.trim() !== '' ||
     listParams.statusId !== null ||
     listParams.sourceId !== null ||
+    listParams.caseTypeId !== null ||
     listParams.from !== '' ||
     listParams.to !== '';
   let emptyMessage = '등록된 상담 고객이 없습니다.';
@@ -294,6 +315,10 @@ export function CustomerListPage(): JSX.Element {
         />
         <CustomerStatusFilter statusId={listParams.statusId} onStatusChange={changeStatus} />
         <CustomerSourceFilter sourceId={listParams.sourceId} onSourceChange={changeSource} />
+        <CustomerCaseTypeFilter
+          caseTypeId={listParams.caseTypeId}
+          onCaseTypeChange={changeCaseType}
+        />
       </section>
       <section className="grid gap-3">
         <div className="flex items-center justify-between gap-2">
@@ -309,6 +334,16 @@ export function CustomerListPage(): JSX.Element {
             </TabsList>
           </Tabs>
           <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              disabled={!filters.valid || customerExport.isExporting}
+              aria-busy={customerExport.isExporting}
+              onClick={customerExport.exportCustomers}
+            >
+              {customerExport.isExporting ? '다운로드 중...' : '엑셀 다운로드'}
+            </Button>
             <CustomerImportDialog />
             <Button
               type="button"

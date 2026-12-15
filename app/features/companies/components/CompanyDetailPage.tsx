@@ -1,6 +1,7 @@
 import { useParams } from 'react-router';
 
 import { Skeleton } from '~/components/ui/skeleton';
+import { CompanyAllowedIpSection } from '~/features/companies/components/CompanyAllowedIpSection';
 import { CompanyMasterSection } from '~/features/companies/components/CompanyMasterSection';
 import { CompanyNameForm } from '~/features/companies/components/CompanyNameForm';
 import { useCompanyDetail } from '~/features/companies/hooks/useCompanyDetail';
@@ -49,6 +50,7 @@ export function CompanyDetailPage(): JSX.Element {
     <div className={`${pageSurface} grid max-w-180 gap-8 p-5`}>
       <CompanyNameForm company={company.data} />
       <CompanyMasterSection company={company.data} />
+      <CompanyAllowedIpSection company={company.data} />
     </div>
   );
 }

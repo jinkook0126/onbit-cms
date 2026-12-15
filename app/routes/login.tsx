@@ -15,7 +15,7 @@ export async function loader({
   request,
 }: Route.LoaderArgs): Promise<ReturnType<typeof data<null>>> {
   const { supabase, headers } = createSupabaseServerClient(request);
-  const session = await resolveSession(supabase);
+  const session = await resolveSession(supabase, request);
 
   if (session.status === 'authenticated') {
     throw redirect('/', { headers });

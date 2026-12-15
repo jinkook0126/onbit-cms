@@ -642,6 +642,81 @@ export function isReceivableRefundSubmission(value: unknown): value is Receivabl
   return receivableRefundErrorKeys.every((key) => typeof value[key] === 'string');
 }
 
+export const MAX_PLAN_MEMO_CONTENT_LENGTH = 1000;
+
+export type ReceivablePlanMemo = {
+  id: string;
+  content: string;
+  createdAt: string;
+};
+
+export type ReceivablePlanMemoListResponse = {
+  memos: ReceivablePlanMemo[];
+};
+
+export type ReceivablePlanMemoFieldErrors = {
+  content?: string;
+};
+
+export type ReceivablePlanMemoSubmission = {
+  content: string;
+};
+
+export type ReceivablePlanMemoResponse = {
+  id?: string;
+  fieldErrors?: ReceivablePlanMemoFieldErrors;
+  formError?: string;
+};
+
+function isReceivablePlanMemo(value: unknown): value is ReceivablePlanMemo {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    typeof value.id === 'string' &&
+    typeof value.content === 'string' &&
+    typeof value.createdAt === 'string'
+  );
+}
+
+export function isReceivablePlanMemoListResponse(
+  value: unknown,
+): value is ReceivablePlanMemoListResponse {
+  if (!isRecord(value) || !Array.isArray(value.memos)) {
+    return false;
+  }
+  return value.memos.every(isReceivablePlanMemo);
+}
+
+function isReceivablePlanMemoFieldErrors(value: unknown): value is ReceivablePlanMemoFieldErrors {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return value.content === undefined || typeof value.content === 'string';
+}
+
+export function isReceivablePlanMemoSubmission(
+  value: unknown,
+): value is ReceivablePlanMemoSubmission {
+  return isRecord(value) && typeof value.content === 'string';
+}
+
+export function isReceivablePlanMemoResponse(value: unknown): value is ReceivablePlanMemoResponse {
+  if (!isRecord(value)) {
+    return false;
+  }
+  if (value.id !== undefined && typeof value.id !== 'string') {
+    return false;
+  }
+  if (value.formError !== undefined && typeof value.formError !== 'string') {
+    return false;
+  }
+  if (value.fieldErrors !== undefined && !isReceivablePlanMemoFieldErrors(value.fieldErrors)) {
+    return false;
+  }
+  return true;
+}
+
 export function isReceivableRefundResponse(value: unknown): value is ReceivableRefundResponse {
   if (!isRecord(value)) {
     return false;

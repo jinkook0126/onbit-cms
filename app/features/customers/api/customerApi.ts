@@ -62,8 +62,9 @@ const customerRemindersApiPath = '/api/customers/reminders';
 const customerImportApiPath = '/api/customers/import';
 const customerImportTemplateApiPath = '/api/customers/import-template';
 const customerImportTemplateName = '상담고객_업로드_템플릿.xlsx';
+const customerExportApiPath = '/api/customers/export';
 
-function customersPath(params: CustomerListParams): string {
+function customerListSearch(params: CustomerListParams, includePage: boolean): URLSearchParams {
   const search = new URLSearchParams();
   if (params.field !== 'name') {
     search.set('field', params.field);
@@ -76,6 +77,9 @@ function customersPath(params: CustomerListParams): string {
   }
   if (params.sourceId) {
     search.set('source', params.sourceId);
+  }
+  if (params.caseTypeId) {
+    search.set('caseType', params.caseTypeId);
   }
   if (params.from !== '') {
     search.set('from', params.from);
@@ -92,14 +96,28 @@ function customersPath(params: CustomerListParams): string {
   if (params.view !== 'all') {
     search.set('view', params.view);
   }
-  if (params.page > 1) {
+  if (includePage && params.page > 1) {
     search.set('page', String(params.page));
   }
-  const query = search.toString();
+  return search;
+}
+
+function customersPath(params: CustomerListParams): string {
+  const query = customerListSearch(params, true).toString();
   if (query === '') {
     return customersApiPath;
   }
   return `${customersApiPath}?${query}`;
+}
+
+export function customerExportFileName(params: CustomerListParams): string {
+  if (params.from !== '' && params.from === params.to) {
+    return `상담고객_${params.from}.xlsx`;
+  }
+  if (params.from !== '' || params.to !== '') {
+    return `상담고객_${params.from || '시작'}_${params.to || '종료'}.xlsx`;
+  }
+  return '상담고객.xlsx';
 }
 
 export async function requestCustomerList(
@@ -376,6 +394,30 @@ async function readResponseBody(response: Response): Promise<unknown> {
   } catch {
     return null;
   }
+}
+
+export async function requestCustomerExport(
+  params: CustomerListParams,
+  signal?: AbortSignal,
+): Promise<void> {
+  const query = customerListSearch(params, false).toString();
+  const path = query === '' ? customerExportApiPath : `${customerExportApiPath}?${query}`;
+  const response = await fetch(path, {
+    credentials: 'same-origin',
+    signal,
+  });
+  if (!response.ok) {
+    throw new ApiError(response.status, await readResponseBody(response));
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = customerExportFileName(params);
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
 }
 
 export async function requestCustomerImportTemplate(signal?: AbortSignal): Promise<void> {

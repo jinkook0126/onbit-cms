@@ -1,18 +1,11 @@
-import { createCustomer, readCustomers } from '~/features/customers/api/customers.server';
 import {
-  MAX_CUSTOMER_KEYWORD_LENGTH,
-  isCatalogOptionParam,
-  isCustomerProfileSubmission,
-  parseCatalogOptionParam,
-  parseCustomerDate,
-  parseCustomerListView,
-  parseCustomerSearchField,
-  parseCustomerSortDirection,
-  parseCustomerSortField,
-} from '~/features/customers/type';
+  isCustomerListQuery,
+  parseCustomerListQuery,
+} from '~/features/customers/api/customerListQuery.server';
+import { createCustomer, readCustomers } from '~/features/customers/api/customers.server';
+import { isCustomerProfileSubmission } from '~/features/customers/type';
 import { jsonResponse } from '~/lib/jsonResponse.server';
 
-import type { CustomerListQuery } from '~/features/customers/api/customers.server';
 import type { Route } from './+types/api.customers';
 
 const INVALID_REQUEST_MESSAGE = '상담 고객 정보를 처리하지 못했습니다. 다시 시도하세요.';
@@ -24,74 +17,16 @@ const CREATE_FORBIDDEN_MESSAGE = '상담 고객을 등록할 권한이 없습니
 const CREATE_FAILED_MESSAGE = '상담 고객을 등록하지 못했습니다. 다시 시도하세요.';
 const DATE_RANGE_MESSAGE = '등록일 시작일은 종료일보다 늦을 수 없습니다.';
 
-function parsePage(value: string | null): number | null {
-  if (value === null) {
-    return 1;
-  }
-  if (!/^[1-9]\d*$/.test(value)) {
-    return null;
-  }
-  const page = Number(value);
-  if (!Number.isSafeInteger(page)) {
-    return null;
-  }
-  return page;
-}
-
-function readListQuery(url: URL): CustomerListQuery | 'range' | null {
-  const field = parseCustomerSearchField(url.searchParams.get('field'));
-  const statusParam = url.searchParams.get('status');
-  const sourceParam = url.searchParams.get('source');
-  const from = parseCustomerDate(url.searchParams.get('from'));
-  const to = parseCustomerDate(url.searchParams.get('to'));
-  const page = parsePage(url.searchParams.get('page'));
-  const sortField = parseCustomerSortField(url.searchParams.get('sort'));
-  const sortDirection = parseCustomerSortDirection(url.searchParams.get('order'));
-  const view = parseCustomerListView(url.searchParams.get('view'));
-  const keyword = (url.searchParams.get('q') ?? '').trim();
-  if (
-    field === null ||
-    page === null ||
-    from === null ||
-    to === null ||
-    sortField === null ||
-    sortDirection === null ||
-    view === null ||
-    !isCatalogOptionParam(statusParam) ||
-    !isCatalogOptionParam(sourceParam)
-  ) {
-    return null;
-  }
-  if (keyword.length > MAX_CUSTOMER_KEYWORD_LENGTH) {
-    return null;
-  }
-  if (from !== '' && to !== '' && from > to) {
-    return 'range';
-  }
-  return {
-    field,
-    keyword,
-    statusId: parseCatalogOptionParam(statusParam),
-    sourceId: parseCatalogOptionParam(sourceParam),
-    from,
-    to,
-    sortField,
-    sortDirection,
-    view,
-    page,
-  };
-}
-
 export async function loader({ request }: Route.LoaderArgs): Promise<Response> {
   if (request.method !== 'GET') {
     return jsonResponse({ formError: INVALID_REQUEST_MESSAGE }, 405);
   }
 
-  const query = readListQuery(new URL(request.url));
+  const query = parseCustomerListQuery(new URL(request.url));
   if (query === 'range') {
     return jsonResponse({ formError: DATE_RANGE_MESSAGE }, 400);
   }
-  if (!query) {
+  if (!isCustomerListQuery(query)) {
     return jsonResponse({ formError: INVALID_REQUEST_MESSAGE }, 400);
   }
 

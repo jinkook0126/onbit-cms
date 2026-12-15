@@ -9,6 +9,13 @@ import type { LoginFieldErrors, LoginResponse, LoginSubmission } from '~/feature
 
 const INVALID_CREDENTIALS_MESSAGE = '아이디 또는 비밀번호가 올바르지 않습니다.';
 
+function forbiddenIpMessage(address: string | null): string {
+  if (!address) {
+    return '접속 IP를 확인할 수 없습니다. 등록된 IP에서만 로그인할 수 있습니다.';
+  }
+  return `등록된 IP에서만 로그인할 수 있습니다. 현재 접속 IP는 ${address}입니다.`;
+}
+
 export type LoginHandling =
   | { type: 'redirect'; headers: Headers }
   | { type: 'response'; body: LoginResponse; status?: number };
@@ -67,6 +74,13 @@ async function submitPasswordLogin(
       },
     };
   }
+  if (result.status === 'forbidden-ip') {
+    return {
+      type: 'response',
+      body: { formError: forbiddenIpMessage(result.address), values: { username: loginId } },
+      status: 403,
+    };
+  }
 
   return {
     type: 'response',
@@ -76,6 +90,7 @@ async function submitPasswordLogin(
 }
 
 async function submitPasswordChange(
+  request: Request,
   submission: Extract<LoginSubmission, { intent: typeof loginIntent.changePassword }>,
 ): Promise<LoginHandling> {
   const username = submission.username.trim();
@@ -95,6 +110,7 @@ async function submitPasswordChange(
   }
 
   const result = await changePassword({
+    request,
     loginId,
     currentPassword: submission.currentPassword,
     newPassword: submission.newPassword,
@@ -127,6 +143,16 @@ async function submitPasswordChange(
         },
         status: 401,
       };
+    case 'forbidden-ip':
+      return {
+        type: 'response',
+        body: {
+          formError: forbiddenIpMessage(result.address),
+          showPasswordChange: true,
+          values,
+        },
+        status: 403,
+      };
     case 'not-required':
       return {
         type: 'response',
@@ -155,7 +181,7 @@ export async function handleLoginSubmission(
     case loginIntent.login:
       return submitPasswordLogin(request, submission);
     case loginIntent.changePassword:
-      return submitPasswordChange(submission);
+      return submitPasswordChange(request, submission);
     default: {
       const unreachable: never = submission;
       return unreachable;
