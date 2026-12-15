@@ -183,6 +183,7 @@ export type CustomerListParams = {
   keyword: string;
   statusId: string | null;
   sourceId: string | null;
+  caseTypeId: string | null;
   from: string;
   to: string;
   sort: CustomerListSort;

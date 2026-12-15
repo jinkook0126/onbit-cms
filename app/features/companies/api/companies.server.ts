@@ -42,11 +42,11 @@ const LOGIN_ID_TOO_LONG_MESSAGE = `아이디는 ${MAX_LOGIN_ID_LENGTH}자 이하
 const LOGIN_ID_INVALID_MESSAGE = '사용할 수 없는 문자가 포함되어 있습니다.';
 const LOGIN_ID_CONFLICT_MESSAGE = '이미 사용 중인 아이디입니다.';
 
-async function resolveCompanyActor(
+export async function resolveCompanyActor(
   request: Request,
 ): Promise<{ actor: CompanyActor; headers: Headers }> {
   const { supabase, headers } = createSupabaseServerClient(request);
-  const session = await resolveSession(supabase);
+  const session = await resolveSession(supabase, request);
   if (session.status !== 'authenticated') {
     return { actor: { status: 'anonymous' }, headers };
   }
@@ -243,6 +243,10 @@ export async function readCompany(
         select: { id: true, loginId: true, name: true, mustChangePassword: true },
         orderBy: { createdAt: 'asc' },
       },
+      allowedIps: {
+        select: { id: true, address: true },
+        orderBy: { createdAt: 'asc' },
+      },
     },
   });
   if (!company) {
@@ -258,6 +262,7 @@ export async function readCompany(
         loginId: company.loginId,
         isActive: company.isActive,
         masters: company.users,
+        allowedIps: company.allowedIps,
       },
     },
     headers,

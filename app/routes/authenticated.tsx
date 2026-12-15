@@ -11,7 +11,7 @@ import type { Route } from './+types/authenticated';
 
 const authMiddleware: Route.MiddlewareFunction = async ({ request, context }, next) => {
   const { supabase, headers } = createSupabaseServerClient(request);
-  const session = await resolveSession(supabase);
+  const session = await resolveSession(supabase, request);
 
   if (session.status !== 'authenticated') {
     if (session.status === 'rejected') {

@@ -79,7 +79,7 @@ export async function resolveCatalogActor(
   request: Request,
 ): Promise<{ actor: CatalogActor; headers: Headers }> {
   const { supabase, headers } = createSupabaseServerClient(request);
-  const session = await resolveSession(supabase);
+  const session = await resolveSession(supabase, request);
   if (session.status !== 'authenticated') {
     return { actor: { status: 'anonymous' }, headers };
   }

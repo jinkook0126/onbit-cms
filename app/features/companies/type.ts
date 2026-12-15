@@ -93,12 +93,18 @@ export type CompanyMasterAccount = {
   mustChangePassword: boolean;
 };
 
+export type CompanyAllowedIp = {
+  id: string;
+  address: string;
+};
+
 export type CompanyDetail = {
   id: string;
   name: string;
   loginId: string;
   isActive: boolean;
   masters: CompanyMasterAccount[];
+  allowedIps: CompanyAllowedIp[];
 };
 
 export type CompanyNameFieldErrors = {
@@ -147,8 +153,15 @@ function isCompanyMasterAccount(value: unknown): value is CompanyMasterAccount {
   );
 }
 
+function isCompanyAllowedIp(value: unknown): value is CompanyAllowedIp {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return typeof value.id === 'string' && typeof value.address === 'string';
+}
+
 export function isCompanyDetail(value: unknown): value is CompanyDetail {
-  if (!isRecord(value) || !Array.isArray(value.masters)) {
+  if (!isRecord(value) || !Array.isArray(value.masters) || !Array.isArray(value.allowedIps)) {
     return false;
   }
   return (
@@ -156,7 +169,8 @@ export function isCompanyDetail(value: unknown): value is CompanyDetail {
     typeof value.name === 'string' &&
     typeof value.loginId === 'string' &&
     typeof value.isActive === 'boolean' &&
-    value.masters.every(isCompanyMasterAccount)
+    value.masters.every(isCompanyMasterAccount) &&
+    value.allowedIps.every(isCompanyAllowedIp)
   );
 }
 
@@ -199,6 +213,39 @@ export function isCompanyMasterSubmission(value: unknown): value is CompanyMaste
     return false;
   }
   return typeof value.loginId === 'string' && typeof value.name === 'string';
+}
+
+export type CompanyAllowedIpFieldErrors = {
+  address?: string;
+};
+
+export type CompanyAllowedIpSubmission = {
+  address: string;
+};
+
+export type CompanyAllowedIpResponse = {
+  allowedIp?: CompanyAllowedIp;
+  fieldErrors?: CompanyAllowedIpFieldErrors;
+  formError?: string;
+};
+
+const companyAllowedIpErrorKeys = ['address'] as const;
+
+export function isCompanyAllowedIpSubmission(value: unknown): value is CompanyAllowedIpSubmission {
+  return isRecord(value) && typeof value.address === 'string';
+}
+
+export function isCompanyAllowedIpResponse(value: unknown): value is CompanyAllowedIpResponse {
+  if (!isRecord(value) || !isOptionalString(value.formError)) {
+    return false;
+  }
+  if (value.allowedIp !== undefined && !isCompanyAllowedIp(value.allowedIp)) {
+    return false;
+  }
+  return (
+    value.fieldErrors === undefined ||
+    hasOnlyOptionalStrings(value.fieldErrors, companyAllowedIpErrorKeys)
+  );
 }
 
 export function isCompanyMasterResponse(value: unknown): value is CompanyMasterResponse {

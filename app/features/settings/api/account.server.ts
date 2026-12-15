@@ -35,7 +35,7 @@ async function resolveAccountActor(
   request: Request,
 ): Promise<{ actor: AccountActor; headers: Headers }> {
   const { supabase, headers } = createSupabaseServerClient(request);
-  const session = await resolveSession(supabase);
+  const session = await resolveSession(supabase, request);
   if (session.status !== 'authenticated') {
     return { actor: { status: 'anonymous' }, headers };
   }

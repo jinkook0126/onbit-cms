@@ -13,12 +13,13 @@ import {
   TableHeader,
   TableRow,
 } from '~/components/ui/table';
-import { CustomerListEditDialog } from '~/features/customers/components/CustomerListEditDialog';
+import { CustomerDetailDialog } from '~/features/customers/components/CustomerDetailDialog';
 import { installmentScheduleLabel } from '~/features/customers/type';
 import { ReceivableAdjustmentDialog } from '~/features/receivables/components/ReceivableAdjustmentDialog';
 import { ReceivableInstallmentDeleteDialog } from '~/features/receivables/components/ReceivableInstallmentDeleteDialog';
 import { ReceivableInstallmentDialog } from '~/features/receivables/components/ReceivableInstallmentDialog';
 import { ReceivablePaymentDialog } from '~/features/receivables/components/ReceivablePaymentDialog';
+import { ReceivablePlanMemoSection } from '~/features/receivables/components/ReceivablePlanMemoSection';
 import { ReceivableRefundDialog } from '~/features/receivables/components/ReceivableRefundDialog';
 import { ReceivableScheduleAddDialog } from '~/features/receivables/components/ReceivableScheduleAddDialog';
 import { ReceivableStatusBadge } from '~/features/receivables/components/ReceivableStatusBadge';
@@ -60,7 +61,7 @@ function ReceivableDetailSkeleton(): JSX.Element {
 }
 
 function CustomerSummary({ detail }: { detail: ReceivableDetail }): JSX.Element {
-  const [editingCustomer, setEditingCustomer] = useState(false);
+  const [customerDetailId, setCustomerDetailId] = useState('');
 
   return (
     <section className={`${pageSurface} grid gap-5 p-5`}>
@@ -72,9 +73,9 @@ function CustomerSummary({ detail }: { detail: ReceivableDetail }): JSX.Element 
               type="button"
               variant="outline"
               size="xs"
-              aria-label={`${detail.customer.name} 고객 정보 수정`}
+              aria-label={`${detail.customer.name} 고객 상세`}
               onClick={() => {
-                setEditingCustomer(true);
+                setCustomerDetailId(detail.customer.id);
               }}
             >
               <PencilIcon />
@@ -130,14 +131,12 @@ function CustomerSummary({ detail }: { detail: ReceivableDetail }): JSX.Element 
         })}
       </dl>
       {detail.customer.cancelled ? <CancellationSummary detail={detail} /> : null}
-      {editingCustomer ? (
-        <CustomerListEditDialog
-          customerId={detail.customer.id}
-          onClose={() => {
-            setEditingCustomer(false);
-          }}
-        />
-      ) : null}
+      <CustomerDetailDialog
+        customerId={customerDetailId}
+        onClose={() => {
+          setCustomerDetailId('');
+        }}
+      />
     </section>
   );
 }
@@ -418,6 +417,7 @@ export function ReceivableDetailPage(): JSX.Element {
         totalRetainer={detail.data.customer.totalRetainer}
         cancelled={detail.data.customer.cancelled}
       />
+      <ReceivablePlanMemoSection customerId={detail.data.customer.id} />
       <PaymentTable payments={detail.data.payments} />
     </div>
   );

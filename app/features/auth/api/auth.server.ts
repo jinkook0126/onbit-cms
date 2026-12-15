@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createContext } from 'react-router';
 
 import { MAX_LOGIN_ID_LENGTH } from '~/features/auth/type';
+import { readClientIp } from '~/lib/clientIp.server';
 import { prisma } from '~/lib/db.server';
 import { requiredServerEnv } from '~/lib/env.server';
 import { createSupabaseServerClient } from '~/lib/supabase.server';
@@ -32,11 +33,13 @@ export type SessionResolution =
 export type LoginResult =
   | { status: 'success'; headers: Headers }
   | { status: 'must-change-password' }
+  | { status: 'forbidden-ip'; address: string | null }
   | { status: 'invalid-credentials' };
 
 export type PasswordChangeResult =
   | { status: 'success' }
   | { status: 'invalid-credentials' }
+  | { status: 'forbidden-ip'; address: string | null }
   | { status: 'not-required' }
   | { status: 'profile-update-failed' }
   | {
@@ -180,7 +183,33 @@ async function revokeMemorySession(client: SupabaseClient): Promise<void> {
   }
 }
 
-export async function resolveSession(supabase: SupabaseClient): Promise<SessionResolution> {
+async function companyIpBlock(
+  profile: LoginProfile,
+  request: Request,
+): Promise<{ status: 'forbidden-ip'; address: string | null } | null> {
+  if (profile.companyId === null) {
+    return null;
+  }
+
+  const address = readClientIp(request);
+  if (!address) {
+    return { status: 'forbidden-ip', address: null };
+  }
+
+  const allowed = await prisma.companyAllowedIp.findFirst({
+    where: { companyId: profile.companyId, address },
+    select: { id: true },
+  });
+  if (!allowed) {
+    return { status: 'forbidden-ip', address };
+  }
+  return null;
+}
+
+export async function resolveSession(
+  supabase: SupabaseClient,
+  request: Request,
+): Promise<SessionResolution> {
   const { data, error } = await supabase.auth.getClaims();
   if (error) {
     return { status: 'anonymous' };
@@ -193,6 +222,9 @@ export async function resolveSession(supabase: SupabaseClient): Promise<SessionR
 
   const profile = await findLoginProfile(userId);
   if (!profile || !isActiveProfile(profile) || profile.mustChangePassword) {
+    return { status: 'rejected' };
+  }
+  if (await companyIpBlock(profile, request)) {
     return { status: 'rejected' };
   }
 
@@ -209,7 +241,7 @@ export async function resolveOrganizationActor(
   request: Request,
 ): Promise<{ actor: OrganizationActor; headers: Headers }> {
   const { supabase, headers } = createSupabaseServerClient(request);
-  const session = await resolveSession(supabase);
+  const session = await resolveSession(supabase, request);
   if (session.status !== 'authenticated') {
     return { actor: { status: 'anonymous' }, headers };
   }
@@ -248,6 +280,12 @@ export async function loginWithPassword(
   if (profile.loginId !== loginId || !isActiveProfile(profile)) {
     await revokeMemorySession(memoryClient);
     return { status: 'invalid-credentials' };
+  }
+
+  const ipBlock = await companyIpBlock(profile, request);
+  if (ipBlock) {
+    await revokeMemorySession(memoryClient);
+    return ipBlock;
   }
 
   if (profile.mustChangePassword) {
@@ -307,6 +345,7 @@ function validateNewPassword(
 }
 
 export async function changePassword(input: {
+  request: Request;
   loginId: string;
   currentPassword: string;
   newPassword: string;
@@ -338,6 +377,11 @@ export async function changePassword(input: {
   if (profile.loginId !== input.loginId || !isActiveProfile(profile)) {
     await revokeMemorySession(memoryClient);
     return { status: 'invalid-credentials' };
+  }
+  const ipBlock = await companyIpBlock(profile, input.request);
+  if (ipBlock) {
+    await revokeMemorySession(memoryClient);
+    return ipBlock;
   }
   if (!profile.mustChangePassword) {
     await revokeMemorySession(memoryClient);

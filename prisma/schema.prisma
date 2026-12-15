@@ -62,8 +62,24 @@ model Company {
   consultationStatuses ConsultationStatusOption[]
   inflowSources        InflowSourceOption[]
   caseTypes            CaseTypeOption[]
+  allowedIps           CompanyAllowedIp[]
 
   @@map("companies")
+}
+
+/// 회사가 로그인을 허용한 IP. 회사 소속 계정은 이 목록의 주소에서만 로그인한다.
+model CompanyAllowedIp {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  /// 정규화된 IPv4. IPv6 루프백과 IPv4-mapped 주소는 IPv4로 저장한다.
+  address   String   @db.VarChar(45)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, address])
+  @@map("company_allowed_ips")
 }
 
 /// 회사별 상담 상태. 회사 마스터가 추가·삭제한다.
@@ -143,16 +159,18 @@ model User {
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  company             Company?             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company             Company?              @relation(fields: [companyId], references: [id], onDelete: Restrict)
   /// 소속 팀. 아직 없으면 NULL이다.
-  teamId              String?              @map("team_id") @db.Uuid
-  team                Team?                @relation("TeamMembers", fields: [teamId], references: [id], onDelete: Restrict)
-  ledTeams            Team[]               @relation("TeamLeader")
-  assignedCustomers   Customer[]           @relation("CustomerAssignee")
-  actedConsultations  Consultation[]       @relation("ConsultationActor")
-  editedConsultations Consultation[]       @relation("ConsultationEditor")
-  actedPayments       InstallmentPayment[] @relation("PaymentActor")
-  actedRefunds        InstallmentRefund[]  @relation("RefundActor")
+  teamId              String?               @map("team_id") @db.Uuid
+  team                Team?                 @relation("TeamMembers", fields: [teamId], references: [id], onDelete: Restrict)
+  ledTeams            Team[]                @relation("TeamLeader")
+  assignedCustomers   Customer[]            @relation("CustomerAssignee")
+  actedConsultations  Consultation[]        @relation("ConsultationActor")
+  editedConsultations Consultation[]        @relation("ConsultationEditor")
+  actedPlanMemos      InstallmentPlanMemo[] @relation("PlanMemoActor")
+  editedPlanMemos     InstallmentPlanMemo[] @relation("PlanMemoEditor")
+  actedPayments       InstallmentPayment[]  @relation("PaymentActor")
+  actedRefunds        InstallmentRefund[]   @relation("RefundActor")
   customerFavorites   CustomerFavorite[]
 
   @@index([companyId])
@@ -249,6 +267,29 @@ model Consultation {
   @@map("consultations")
 }
 
+/// 수임 사건의 분납계획 메모. 입력은 내용만 두고, 작성일은 created_at을 쓴다.
+model InstallmentPlanMemo {
+  id             String   @id @default(uuid()) @db.Uuid
+  customerCaseId String   @map("customer_case_id") @db.Uuid
+  /// 메모 내용.
+  content        String
+  /// 이 메모를 만든 사용자. 예전 행은 NULL이다.
+  actorId        String?  @map("actor_id") @db.Uuid
+  /// 이 메모를 마지막으로 고친 사용자. 한 번도 고치지 않았으면 NULL이다.
+  updatedById    String?  @map("updated_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  customerCase CustomerCase @relation(fields: [customerCaseId], references: [id], onDelete: Restrict)
+  actor        User?        @relation("PlanMemoActor", fields: [actorId], references: [id], onDelete: Restrict)
+  updatedBy    User?        @relation("PlanMemoEditor", fields: [updatedById], references: [id], onDelete: Restrict)
+
+  @@index([actorId])
+  @@index([updatedById])
+  @@index([customerCaseId, createdAt])
+  @@map("installment_plan_memos")
+}
+
 /// 사용자가 상담 고객 목록에 표시해 둔 즐겨찾기. 사용자마다 따로 둔다.
 model CustomerFavorite {
   userId     String   @map("user_id") @db.Uuid
@@ -298,6 +339,7 @@ model CustomerCase {
   customer     Customer              @relation(fields: [customerId], references: [id], onDelete: Restrict)
   caseType     CaseTypeOption        @relation(fields: [caseTypeId], references: [id], onDelete: Restrict)
   installments CustomerInstallment[]
+  planMemos    InstallmentPlanMemo[]
 
   @@index([caseTypeId])
   @@map("customer_cases")

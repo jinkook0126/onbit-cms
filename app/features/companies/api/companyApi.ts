@@ -1,4 +1,5 @@
 import {
+  isCompanyAllowedIpResponse,
   isCompanyCreateResponse,
   isCompanyDetail,
   isCompanyListResponse,
@@ -9,6 +10,8 @@ import {
 import { ApiError, apiClient } from '~/lib/apiClient';
 
 import type {
+  CompanyAllowedIpResponse,
+  CompanyAllowedIpSubmission,
   CompanyCreateResponse,
   CompanyCreateSubmission,
   CompanyDetail,
@@ -76,6 +79,48 @@ export async function requestCompanyStatusUpdate(
     throw new ApiError(result.status, result.body);
   }
   return result.body;
+}
+
+function companyIpsPath(companyId: string): string {
+  return `${companyPath(companyId)}/ips`;
+}
+
+export async function requestCompanyAllowedIpCreate(
+  companyId: string,
+  submission: CompanyAllowedIpSubmission,
+): Promise<CompanyAllowedIpResponse> {
+  const result = await apiClient(companyIpsPath(companyId), { method: 'POST', body: submission });
+  if (!isCompanyAllowedIpResponse(result.body)) {
+    throw new ApiError(result.status, result.body);
+  }
+  return result.body;
+}
+
+export async function requestCompanyAllowedIpUpdate(
+  companyId: string,
+  ipId: string,
+  submission: CompanyAllowedIpSubmission,
+): Promise<CompanyAllowedIpResponse> {
+  const result = await apiClient(`${companyIpsPath(companyId)}/${encodeURIComponent(ipId)}`, {
+    method: 'PATCH',
+    body: submission,
+  });
+  if (!isCompanyAllowedIpResponse(result.body)) {
+    throw new ApiError(result.status, result.body);
+  }
+  return result.body;
+}
+
+export async function requestCompanyAllowedIpDelete(
+  companyId: string,
+  ipId: string,
+): Promise<void> {
+  const result = await apiClient(`${companyIpsPath(companyId)}/${encodeURIComponent(ipId)}`, {
+    method: 'DELETE',
+  });
+  if (!result.ok) {
+    throw new ApiError(result.status, result.body);
+  }
 }
 
 export async function requestCompanyMasterCreate(

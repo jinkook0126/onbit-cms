@@ -70,6 +70,7 @@ export type CustomerListQuery = {
   keyword: string;
   statusId: string | null;
   sourceId: string | null;
+  caseTypeId: string | null;
   from: string;
   to: string;
   sortField: CustomerSortField;
@@ -254,21 +255,38 @@ function customerListSelectFor(userId: string) {
   } satisfies Prisma.CustomerSelect;
 }
 
-async function readScopedCustomers(
+function caseTypeWhere(caseTypeId: string): Prisma.CustomerWhereInput {
+  return {
+    OR: [{ customerCase: { is: { caseTypeId } } }, { customerCase: { is: null }, caseTypeId }],
+  };
+}
+
+function customerListWhere(
   visibility: Prisma.CustomerWhereInput,
   query: CustomerListQuery,
   userId: string,
-): Promise<{ customers: CustomerListItem[]; total: number }> {
+): Prisma.CustomerWhereInput {
   const keyword = query.keyword.trim().slice(0, MAX_CUSTOMER_KEYWORD_LENGTH);
   const createdAt = registeredOnFilter(query.from, query.to);
-  const where: Prisma.CustomerWhereInput = {
-    ...visibility,
-    ...(query.statusId ? { statusId: query.statusId } : {}),
-    ...(query.sourceId ? { sourceId: query.sourceId } : {}),
-    ...(createdAt === undefined ? {} : { createdAt }),
-    ...(keyword ? keywordWhere(query.field, keyword) : {}),
-    ...(query.view === 'favorites' ? { favorites: { some: { userId } } } : {}),
+  return {
+    AND: [
+      visibility,
+      {
+        ...(query.statusId ? { statusId: query.statusId } : {}),
+        ...(query.sourceId ? { sourceId: query.sourceId } : {}),
+        ...(createdAt === undefined ? {} : { createdAt }),
+        ...(keyword ? keywordWhere(query.field, keyword) : {}),
+        ...(query.view === 'favorites' ? { favorites: { some: { userId } } } : {}),
+      },
+      ...(query.caseTypeId ? [caseTypeWhere(query.caseTypeId)] : []),
+    ],
   };
+}
+
+async function orderedCustomerIds(
+  where: Prisma.CustomerWhereInput,
+  query: CustomerListQuery,
+): Promise<string[]> {
   const keys = await prisma.customer.findMany({
     where,
     select: {
@@ -277,32 +295,43 @@ async function readScopedCustomers(
       customerCase: { select: { contractedOn: true } },
     },
   });
-  const orderedIds = keys
+  return keys
     .slice()
     .sort((left, right) =>
       compareCustomerSortKeys(left, right, query.sortField, query.sortDirection),
     )
     .map((key) => key.id);
-  const start = (query.page - 1) * CUSTOMER_PAGE_SIZE;
-  const pageIds = orderedIds.slice(start, start + CUSTOMER_PAGE_SIZE);
-  const rows =
-    pageIds.length === 0
-      ? []
-      : await prisma.customer.findMany({
-          where: { id: { in: pageIds } },
-          select: customerListSelectFor(userId),
-        });
+}
+
+async function readCustomerItems(ids: string[], userId: string): Promise<CustomerListItem[]> {
+  if (ids.length === 0) {
+    return [];
+  }
+  const rows = await prisma.customer.findMany({
+    where: { id: { in: ids } },
+    select: customerListSelectFor(userId),
+  });
   const rowsById = new Map(rows.map((row) => [row.id, row]));
-  const orderedRows = [];
-  for (const id of pageIds) {
+  const ordered = [];
+  for (const id of ids) {
     const row = rowsById.get(id);
     if (row) {
-      orderedRows.push(row);
+      ordered.push(toCustomerListItem(row));
     }
   }
-  const total = orderedIds.length;
-  const customers = orderedRows.map(toCustomerListItem);
-  return { customers, total };
+  return ordered;
+}
+
+async function readScopedCustomers(
+  visibility: Prisma.CustomerWhereInput,
+  query: CustomerListQuery,
+  userId: string,
+): Promise<{ customers: CustomerListItem[]; total: number }> {
+  const orderedIds = await orderedCustomerIds(customerListWhere(visibility, query, userId), query);
+  const start = (query.page - 1) * CUSTOMER_PAGE_SIZE;
+  const pageIds = orderedIds.slice(start, start + CUSTOMER_PAGE_SIZE);
+  const customers = await readCustomerItems(pageIds, userId);
+  return { customers, total: orderedIds.length };
 }
 
 export async function readCustomers(
@@ -336,6 +365,42 @@ export async function readCustomers(
     };
   } catch (error) {
     console.error('상담 고객 목록을 불러오지 못했습니다.', errorCodeLabel(error));
+    return { result: { status: 'failed' }, headers };
+  }
+}
+
+export type CustomerExportResult =
+  | { status: 'ok'; customers: CustomerListItem[] }
+  | { status: 'anonymous' }
+  | { status: 'forbidden' }
+  | { status: 'not-found' }
+  | { status: 'failed' };
+
+export async function readAllCustomers(
+  request: Request,
+  query: CustomerListQuery,
+): Promise<{ result: CustomerExportResult; headers: Headers }> {
+  const { actor, headers } = await resolveCustomerActor(request);
+  if (actor.status !== 'ok') {
+    return { result: actor, headers };
+  }
+
+  try {
+    const company = await prisma.company.findUnique({
+      where: { id: actor.companyId },
+      select: { id: true },
+    });
+    if (!company) {
+      return { result: { status: 'not-found' }, headers };
+    }
+    const visibility = await customerVisibilityWhere(actor);
+    const customers = await readCustomerItems(
+      await orderedCustomerIds(customerListWhere(visibility, query, actor.userId), query),
+      actor.userId,
+    );
+    return { result: { status: 'ok', customers }, headers };
+  } catch (error) {
+    console.error('상담 고객 목록을 내보내지 못했습니다.', errorCodeLabel(error));
     return { result: { status: 'failed' }, headers };
   }
 }
@@ -981,6 +1046,9 @@ export async function deleteCustomer(
       return { result: { status: 'not-found' }, headers };
     }
     await prisma.$transaction(async (tx) => {
+      await tx.installmentPlanMemo.deleteMany({
+        where: { customerCase: { customerId: customer.id } },
+      });
       await tx.installmentRefund.deleteMany({
         where: { payment: { installment: { customerCase: { customerId: customer.id } } } },
       });

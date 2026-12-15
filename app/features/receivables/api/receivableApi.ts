@@ -1,5 +1,7 @@
 import {
   isReceivableAdjustmentResponse,
+  isReceivablePlanMemoListResponse,
+  isReceivablePlanMemoResponse,
   isReceivableRefundResponse,
   isReceivableCalendarResponse,
   isReceivableDetail,
@@ -14,6 +16,9 @@ import { ApiError, apiClient } from '~/lib/apiClient';
 import type {
   ReceivableAdjustmentResponse,
   ReceivableAdjustmentSubmission,
+  ReceivablePlanMemoListResponse,
+  ReceivablePlanMemoResponse,
+  ReceivablePlanMemoSubmission,
   ReceivableRefundResponse,
   ReceivableRefundSubmission,
   ReceivableCalendarParams,
@@ -181,6 +186,63 @@ export async function requestReceivableCalendar(
     throw new ApiError(result.status, result.body);
   }
   return result.body;
+}
+
+function receivablePlanMemosPath(customerId: string): string {
+  return `${receivablesApiPath}/${encodeURIComponent(customerId)}/plan-memos`;
+}
+
+export async function requestReceivablePlanMemos(
+  customerId: string,
+  signal?: AbortSignal,
+): Promise<ReceivablePlanMemoListResponse> {
+  const result = await apiClient(receivablePlanMemosPath(customerId), { signal });
+  if (!result.ok || !isReceivablePlanMemoListResponse(result.body)) {
+    throw new ApiError(result.status, result.body);
+  }
+  return result.body;
+}
+
+export async function requestReceivablePlanMemoCreate(
+  customerId: string,
+  submission: ReceivablePlanMemoSubmission,
+): Promise<ReceivablePlanMemoResponse> {
+  const result = await apiClient(receivablePlanMemosPath(customerId), {
+    method: 'POST',
+    body: submission,
+  });
+  if (!isReceivablePlanMemoResponse(result.body)) {
+    throw new ApiError(result.status, result.body);
+  }
+  return result.body;
+}
+
+export async function requestReceivablePlanMemoUpdate(
+  customerId: string,
+  memoId: string,
+  submission: ReceivablePlanMemoSubmission,
+): Promise<ReceivablePlanMemoResponse> {
+  const result = await apiClient(
+    `${receivablePlanMemosPath(customerId)}/${encodeURIComponent(memoId)}`,
+    { method: 'PATCH', body: submission },
+  );
+  if (!isReceivablePlanMemoResponse(result.body)) {
+    throw new ApiError(result.status, result.body);
+  }
+  return result.body;
+}
+
+export async function requestReceivablePlanMemoDelete(
+  customerId: string,
+  memoId: string,
+): Promise<void> {
+  const result = await apiClient(
+    `${receivablePlanMemosPath(customerId)}/${encodeURIComponent(memoId)}`,
+    { method: 'DELETE' },
+  );
+  if (!result.ok) {
+    throw new ApiError(result.status, result.body);
+  }
 }
 
 export async function requestReceivableSchedule(

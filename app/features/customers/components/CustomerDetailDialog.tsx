@@ -172,6 +172,7 @@ export function CustomerDetailDialog({
       open={open}
       onOpenChange={(nextOpen) => {
         if (!nextOpen) {
+          setEditing(false);
           onClose();
         }
       }}
