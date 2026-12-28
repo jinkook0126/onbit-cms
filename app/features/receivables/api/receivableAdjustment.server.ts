@@ -1,14 +1,15 @@
-import { lockCustomerContract } from '~/features/customers/api/customerContractLock.server';
-import { parseContactDate } from '~/features/customers/api/customerDates.server';
+import {
+  ContractError,
+  contractFinance,
+  createFeeRequest,
+  lockContract,
+} from '~/features/contracts/api/contractCore.server';
+import { formatContactDate, parseContactDate } from '~/features/customers/api/customerDates.server';
 import {
   readAccessibleCustomer,
   resolveCustomerActor,
 } from '~/features/customers/api/customerScope.server';
-import {
-  ADJUSTMENT_INSTALLMENT_SEQUENCE,
-  MAX_RETAIN_AMOUNT,
-  isCancelledStatus,
-} from '~/features/customers/type';
+import { MAX_RETAIN_AMOUNT, isCancelledStatus } from '~/features/customers/type';
 import { prisma } from '~/lib/db.server';
 import { errorCodeLabel } from '~/lib/error.server';
 
@@ -28,7 +29,6 @@ export type ReceivableAdjustmentResult =
 
 const AMOUNT_REQUIRED_MESSAGE = '조정 수임료를 입력하세요.';
 const AMOUNT_INVALID_MESSAGE = '조정 수임료는 0 이상 20억 원 이하의 정수로 입력하세요.';
-const AMOUNT_BELOW_RECEIVED_MESSAGE = '조정 수임료는 이미 받은 금액보다 작을 수 없습니다.';
 const PAID_ON_REQUIRED_MESSAGE = '입금일을 선택하세요.';
 const PAID_ON_INVALID_MESSAGE = '입금일은 올바른 날짜로 입력하세요.';
 
@@ -101,72 +101,44 @@ export async function saveReceivableAdjustment(
       return { result: { status: 'unavailable' }, headers };
     }
     const saved = await prisma.$transaction(async (tx) => {
-      await lockCustomerContract(tx, customer.id);
-      const current = await tx.customerCase.findUnique({
-        where: { id: customerCase.id },
-        select: {
-          cancelledOn: true,
-          customer: { select: { status: { select: { code: true } } } },
-        },
+      const current = await lockContract(tx, customer.id);
+      const latest = await tx.customer.findUnique({
+        where: { id: customer.id },
+        select: { status: { select: { code: true } } },
       });
-      if (!current) {
+      if (current.cancelledOn === null || !latest || !isCancelledStatus(latest.status.code)) {
         return { status: 'unavailable' } as const;
       }
-      if (current.cancelledOn === null || !isCancelledStatus(current.customer.status.code)) {
-        return { status: 'unavailable' } as const;
-      }
-      const existing = await tx.customerInstallment.findFirst({
-        where: { customerCaseId: customerCase.id, kind: 'ADJUSTMENT' },
-        select: { id: true, receivedAmount: true },
+      const finance = contractFinance(current);
+      const total = Math.max(finance.netReceived, 0) + draft.adjustedRetainerFee;
+      const reason = typeof submission.reason === 'string' ? submission.reason.trim() : '';
+      const id = await createFeeRequest(tx, {
+        customerId: customer.id,
+        userId: actor.userId,
+        amount: total,
+        reason,
+        source: 'ADJUSTMENT',
+        schedule:
+          draft.adjustedRetainerFee > 0
+            ? [{ promisedOn: formatContactDate(draft.paidOn), amount: draft.adjustedRetainerFee }]
+            : [],
       });
-      if (existing && draft.adjustedRetainerFee < existing.receivedAmount) {
-        return { status: 'below-received' } as const;
-      }
-      if (existing) {
-        const updated = await tx.customerInstallment.updateMany({
-          where: { id: existing.id, receivedAmount: { lte: draft.adjustedRetainerFee } },
-          data: {
-            promisedOn: draft.paidOn,
-            scheduledAmount: draft.adjustedRetainerFee,
-          },
-        });
-        if (updated.count !== 1) {
-          return { status: 'below-received' } as const;
-        }
-      } else {
-        await tx.customerInstallment.create({
-          data: {
-            customerCaseId: customerCase.id,
-            kind: 'ADJUSTMENT',
-            sequence: ADJUSTMENT_INSTALLMENT_SEQUENCE,
-            promisedOn: draft.paidOn,
-            scheduledAmount: draft.adjustedRetainerFee,
-          },
-        });
-      }
-      await tx.customerCase.update({
-        where: { id: customerCase.id },
-        data: {
-          adjustedRetainerFee: draft.adjustedRetainerFee,
-          adjustmentPaidOn: draft.paidOn,
-        },
-      });
-      return { status: 'ok', id: customerCase.id } as const;
+      return { status: 'ok', id } as const;
     });
     if (saved.status === 'unavailable') {
       return { result: saved, headers };
     }
-    if (saved.status === 'below-received') {
+    return { result: saved, headers };
+  } catch (error) {
+    if (error instanceof ContractError) {
       return {
         result: {
           status: 'invalid',
-          fieldErrors: { adjustedRetainerFee: AMOUNT_BELOW_RECEIVED_MESSAGE },
+          fieldErrors: { adjustedRetainerFee: error.message },
         },
         headers,
       };
     }
-    return { result: saved, headers };
-  } catch (error) {
     console.error('조정 수임료를 저장하지 못했습니다.', errorCodeLabel(error));
     return { result: { status: 'failed' }, headers };
   }

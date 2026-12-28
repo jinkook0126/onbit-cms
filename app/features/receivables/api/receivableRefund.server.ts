@@ -1,3 +1,8 @@
+import {
+  contractFinance,
+  loadContract,
+  writeContractAudit,
+} from '~/features/contracts/api/contractCore.server';
 import { lockCustomerContract } from '~/features/customers/api/customerContractLock.server';
 import { parseContactDate } from '~/features/customers/api/customerDates.server';
 import {
@@ -98,22 +103,53 @@ export async function completeReceivableRefund(
         select: { status: { select: { code: true } } },
       });
       if (!current || !isCancelledStatus(current.status.code)) {
-        return false;
+        return { status: 'unavailable' } as const;
       }
-      const updated = await tx.customerCase.updateMany({
-        where: {
-          id: customerCase.id,
-          cancelledOn: { not: null },
-          expectedRefundAmount: { not: null },
-        },
+      const contract = await loadContract(tx, customer.id);
+      if (
+        contract.cancelledOn === null ||
+        contract.expectedRefundAmount === null ||
+        contract.refundCompletedOn !== null ||
+        contract.refundDismissedAt !== null
+      ) {
+        return { status: 'unavailable' } as const;
+      }
+      const finance = contractFinance(contract);
+      if (draft.amount > Math.max(finance.netReceived, 0)) {
+        return { status: 'exceeds' } as const;
+      }
+      await tx.customerCase.update({
+        where: { id: customerCase.id },
         data: {
           refundedAmount: draft.amount,
           refundCompletedOn: draft.refundedOn,
         },
       });
-      return updated.count === 1;
+      await writeContractAudit(tx, {
+        customerCaseId: contract.id,
+        action: 'REFUND_COMPLETE',
+        targetType: 'CONTRACT_REFUND',
+        targetId: contract.id,
+        requestedById: actor.userId,
+        processedById: actor.userId,
+        beforeAmount: 0,
+        afterAmount: draft.amount,
+        afterOn: draft.refundedOn,
+        reason: contract.cancelReason ?? '환불 완료',
+        result: 'COMPLETED',
+      });
+      return { status: 'ok' } as const;
     });
-    if (!saved) {
+    if (saved.status === 'exceeds') {
+      return {
+        result: {
+          status: 'invalid',
+          fieldErrors: { amount: '환불액은 실제 수납 잔액을 넘을 수 없습니다.' },
+        },
+        headers,
+      };
+    }
+    if (saved.status !== 'ok') {
       return { result: { status: 'unavailable' }, headers };
     }
     return { result: { status: 'ok', id: customerCase.id }, headers };

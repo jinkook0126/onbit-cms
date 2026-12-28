@@ -66,8 +66,9 @@ export function CancelContractButton({ customerId }: CancelContractButtonProps):
             <DialogHeader>
               <DialogTitle>계약 취소</DialogTitle>
               <DialogDescription className={sectionDescription}>
-                취소일, 취소 사유, 환불 예정액을 입력하세요. 입금이 없는 분납 일정은 삭제되고, 다음
-                연락일은 비워집니다.
+                취소일, 취소 사유, 환불 예정액을 입력하세요. 미납 분납 일정은 종료되어 이력으로
+                보존되고, 다음 연락일은 비워집니다. 환불 예정액은 실제 환불 완료 전까지 수입에서
+                차감되지 않습니다.
               </DialogDescription>
             </DialogHeader>
             <CustomerNextContactField
@@ -126,6 +127,44 @@ export function CancelContractButton({ customerId }: CancelContractButtonProps):
                 <p id="contract-cancel-refund-error" className="text-sm text-destructive">
                   {form.fieldErrors.expectedRefundAmount}
                 </p>
+              ) : null}
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="contract-cancel-retainer" className={fieldLabel}>
+                변경할 총수임료 (선택)
+              </Label>
+              <Input
+                id="contract-cancel-retainer"
+                inputMode="numeric"
+                value={form.retainerFee}
+                disabled={form.isSubmitting}
+                autoComplete="off"
+                onChange={(event) => {
+                  form.changeRetainerFee(event.currentTarget.value);
+                }}
+              />
+              {form.retainerFee !== '' ? (
+                <>
+                  <Label htmlFor="contract-cancel-retainer-reason" className={fieldLabel}>
+                    총수임료 변경 사유
+                  </Label>
+                  <Textarea
+                    id="contract-cancel-retainer-reason"
+                    rows={2}
+                    maxLength={500}
+                    value={form.retainerChangeReason}
+                    disabled={form.isSubmitting}
+                    onChange={(event) => {
+                      form.changeRetainerChangeReason(event.currentTarget.value);
+                    }}
+                  />
+                  <p className={sectionDescription}>
+                    총수임료는 회사 관리자가 승인한 후 변경됩니다.
+                  </p>
+                </>
+              ) : null}
+              {form.fieldErrors?.retainerFee ? (
+                <p className="text-sm text-destructive">{form.fieldErrors.retainerFee}</p>
               ) : null}
             </div>
             {form.formError ? (

@@ -562,6 +562,7 @@ export type ReceivableAdjustmentFieldErrors = {
 export type ReceivableAdjustmentSubmission = {
   adjustedRetainerFee: string;
   paidOn: string;
+  reason?: string;
 };
 
 export type ReceivableAdjustmentResponse = {
@@ -733,42 +734,4 @@ export function isReceivableRefundResponse(value: unknown): value is ReceivableR
     return false;
   }
   return true;
-}
-
-export type ReceivableRestoreSubmission = {
-  cancelledOn: string;
-  cancelReason: string | null;
-  expectedRefundAmount: number | null;
-  refundedAmount: number | null;
-  refundCompletedOn: string | null;
-  adjustedRetainerFee: number | null;
-  adjustmentPaidOn: string | null;
-};
-
-export function isReceivableRestoreSubmission(
-  value: unknown,
-): value is ReceivableRestoreSubmission {
-  return (
-    isRecord(value) &&
-    isDateText(value.cancelledOn) &&
-    isNullableText(value.cancelReason) &&
-    isNullableCount(value.expectedRefundAmount) &&
-    isNullableCount(value.refundedAmount) &&
-    isNullableDateText(value.refundCompletedOn) &&
-    isNullableCount(value.adjustedRetainerFee) &&
-    isNullableDateText(value.adjustmentPaidOn)
-  );
-}
-
-export type ReceivableRestoreResponse = {
-  id?: string;
-  formError?: string;
-};
-
-export function isReceivableRestoreResponse(value: unknown): value is ReceivableRestoreResponse {
-  return (
-    isRecord(value) &&
-    (value.id === undefined || typeof value.id === 'string') &&
-    (value.formError === undefined || typeof value.formError === 'string')
-  );
 }

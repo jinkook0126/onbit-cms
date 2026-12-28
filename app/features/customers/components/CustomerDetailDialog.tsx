@@ -12,6 +12,7 @@ import {
 } from '~/components/ui/dialog';
 import { Skeleton } from '~/components/ui/skeleton';
 import { catalogBadgeVariant } from '~/features/catalog/type';
+import { ContractManagementSection } from '~/features/contracts/components/ContractManagementSection';
 import { CancelContractButton } from '~/features/customers/components/CancelContractButton';
 import { CustomerConsultationForm } from '~/features/customers/components/CustomerConsultationForm';
 import { CustomerConsultationList } from '~/features/customers/components/CustomerConsultationList';
@@ -161,6 +162,9 @@ export function CustomerDetailDialog({
             </Button>
           ) : null}
         </div>
+        {customer.data.contractedOn !== null ? (
+          <ContractManagementSection customerId={customer.data.id} />
+        ) : null}
         <CustomerConsultationList customerId={customer.data.id} consultations={consultations} />
         <CustomerConsultationForm key={customer.data.id} customerId={customer.data.id} />
       </div>

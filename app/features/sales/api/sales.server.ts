@@ -157,6 +157,7 @@ async function readMemberStats(
         prisma.customerCase.findMany({
           where: {
             refundCompletedOn: period,
+            refundVoidedAt: null,
             customer: { companyId, assigneeId: { in: memberIds } },
           },
           select: {
@@ -167,6 +168,7 @@ async function readMemberStats(
         prisma.customerContractCancellation.findMany({
           where: {
             refundCompletedOn: period,
+            refundVoidedAt: null,
             customerCase: { customer: { companyId, assigneeId: { in: memberIds } } },
           },
           select: {
@@ -177,6 +179,7 @@ async function readMemberStats(
         prisma.installmentRefund.findMany({
           where: {
             refundedOn: period,
+            voidedAt: null,
             payment: {
               installment: {
                 customerCase: { customer: { companyId, assigneeId: { in: memberIds } } },

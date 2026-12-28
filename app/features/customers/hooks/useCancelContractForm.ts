@@ -2,9 +2,12 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { contractQueryKeys } from '~/features/contracts/api/contractQuery';
 import { requestContractCancellation } from '~/features/customers/api/customerApi';
 import { customerQueryKeys, replaceCustomerDetail } from '~/features/customers/api/customerQuery';
 import { receivableQueryKeys } from '~/features/receivables/api/receivableQuery';
+import { salesQueryKeys } from '~/features/sales/api/salesQuery';
+import { todayQueryKeys } from '~/features/today/api/todayQuery';
 
 import type { ChangeEvent } from 'react';
 import type {
@@ -17,6 +20,8 @@ type CancelContractFormState = {
   cancelledOn: string;
   reason: string;
   expectedRefundAmount: string;
+  retainerFee: string;
+  retainerChangeReason: string;
   fieldErrors?: ContractCancellationFieldErrors;
   formError?: string;
   isSubmitting: boolean;
@@ -25,6 +30,8 @@ type CancelContractFormState = {
   changeCancelledOn: (value: string) => void;
   changeReason: (event: ChangeEvent<HTMLTextAreaElement>) => void;
   changeExpectedRefundAmount: (event: ChangeEvent<HTMLInputElement>) => void;
+  changeRetainerFee: (value: string) => void;
+  changeRetainerChangeReason: (value: string) => void;
   submitCancellation: () => void;
 };
 
@@ -42,10 +49,12 @@ export function useCancelContractForm(customerId: string): CancelContractFormSta
   const [cancelledOn, setCancelledOn] = useState('');
   const [reason, setReason] = useState('');
   const [expectedRefundAmount, setExpectedRefundAmount] = useState('');
+  const [retainerFee, setRetainerFee] = useState('');
+  const [retainerChangeReason, setRetainerChangeReason] = useState('');
   const mutation = useMutation({
     mutationFn: (submission: ContractCancellationSubmission) =>
       requestContractCancellation(customerId, submission),
-    onSuccess: (response) => {
+    onSuccess: (response, variables) => {
       if (response.status === undefined || response.fieldErrors || response.formError) {
         return;
       }
@@ -60,8 +69,16 @@ export function useCancelContractForm(customerId: string): CancelContractFormSta
       void queryClient.invalidateQueries({ queryKey: receivableQueryKeys.lists() });
       void queryClient.invalidateQueries({ queryKey: receivableQueryKeys.schedules() });
       void queryClient.invalidateQueries({ queryKey: receivableQueryKeys.calendars() });
+      void queryClient.invalidateQueries({ queryKey: contractQueryKeys.all });
+      void queryClient.invalidateQueries({ queryKey: todayQueryKeys.all });
+      void queryClient.invalidateQueries({ queryKey: salesQueryKeys.all });
+      void queryClient.invalidateQueries({ queryKey: customerQueryKeys.installments(customerId) });
       setOpen(false);
-      toast('계약을 취소했습니다.');
+      toast(
+        variables.retainerFee
+          ? '계약을 취소하고 총수임료 변경 승인을 요청했습니다.'
+          : '계약을 취소했습니다.',
+      );
     },
     onSettled: () => {
       submitLock.current = false;
@@ -73,6 +90,8 @@ export function useCancelContractForm(customerId: string): CancelContractFormSta
     setCancelledOn('');
     setReason('');
     setExpectedRefundAmount('');
+    setRetainerFee('');
+    setRetainerChangeReason('');
     mutation.reset();
   }
 
@@ -93,7 +112,12 @@ export function useCancelContractForm(customerId: string): CancelContractFormSta
       return;
     }
     submitLock.current = true;
-    mutation.mutate({ cancelledOn, reason, expectedRefundAmount });
+    mutation.mutate({
+      cancelledOn,
+      reason,
+      expectedRefundAmount,
+      ...(retainerFee !== '' ? { retainerFee, retainerChangeReason } : {}),
+    });
   }
 
   return {
@@ -101,6 +125,8 @@ export function useCancelContractForm(customerId: string): CancelContractFormSta
     cancelledOn,
     reason,
     expectedRefundAmount,
+    retainerFee,
+    retainerChangeReason,
     fieldErrors: response?.fieldErrors,
     formError: mutation.isError ? transportErrorMessage : response?.formError,
     isSubmitting: mutation.isPending,
@@ -113,6 +139,10 @@ export function useCancelContractForm(customerId: string): CancelContractFormSta
     changeExpectedRefundAmount: (event) => {
       setExpectedRefundAmount(digitsOnly(event.target.value));
     },
+    changeRetainerFee: (value) => {
+      setRetainerFee(digitsOnly(value));
+    },
+    changeRetainerChangeReason: setRetainerChangeReason,
     submitCancellation,
   };
 }

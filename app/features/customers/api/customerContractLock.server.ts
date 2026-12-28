@@ -13,8 +13,26 @@ export async function readPreviousContractRefunds(
   customerId: string,
 ): Promise<number> {
   const result = await db.customerContractCancellation.aggregate({
-    where: { customerCase: { customerId } },
+    where: { customerCase: { customerId }, refundVoidedAt: null },
     _sum: { refundedAmount: true },
   });
   return result._sum.refundedAmount ?? 0;
+}
+
+export async function readAllContractRefunds(
+  db: Prisma.TransactionClient,
+  customerId: string,
+): Promise<number> {
+  const [previous, current] = await Promise.all([
+    readPreviousContractRefunds(db, customerId),
+    db.customerCase.findUnique({
+      where: { customerId },
+      select: { refundedAmount: true, refundCompletedOn: true, refundVoidedAt: true },
+    }),
+  ]);
+  const currentRefund =
+    current && current.refundCompletedOn !== null && current.refundVoidedAt === null
+      ? (current.refundedAmount ?? 0)
+      : 0;
+  return previous + currentRefund;
 }

@@ -1,4 +1,5 @@
 import { DEFAULT_STATUS_CODE, RETAINED_STATUS_CODE } from '~/features/catalog/defaults';
+import { ContractError, createFeeRequest } from '~/features/contracts/api/contractCore.server';
 import {
   catalogOptionRefSelect,
   findCompanyOption,
@@ -8,7 +9,7 @@ import {
 import { syncLatestNextContact } from '~/features/customers/api/customerConsultations.server';
 import {
   lockCustomerContract,
-  readPreviousContractRefunds,
+  readAllContractRefunds,
 } from '~/features/customers/api/customerContractLock.server';
 import { formatContactDate, parseContactDate } from '~/features/customers/api/customerDates.server';
 import { readTakenCustomerKeys } from '~/features/customers/api/customerIdentity.server';
@@ -963,8 +964,38 @@ export async function updateCustomerProfile(
       }
       const existingCase = await tx.customerCase.findUnique({
         where: { customerId: customer.id },
-        select: { caseType: { select: catalogOptionRefSelect } },
+        select: {
+          caseType: { select: catalogOptionRefSelect },
+          retainerFee: true,
+          contractedOn: true,
+          restoredOn: true,
+        },
       });
+      if (existingCase && submission.retainerFee !== null) {
+        const fee = submission.retainerFee.trim();
+        if (!/^\d+$/.test(fee) || Number(fee) > MAX_RETAIN_AMOUNT) {
+          throw new ContractError('총수임료는 0 이상 20억 원 이하의 정수로 입력하세요.');
+        }
+        if (Number(fee) !== existingCase.retainerFee) {
+          await createFeeRequest(tx, {
+            customerId: customer.id,
+            userId: actor.userId,
+            amount: Number(fee),
+            reason:
+              typeof submission.retainerChangeReason === 'string'
+                ? submission.retainerChangeReason
+                : '',
+            source: 'PROFILE',
+          });
+        }
+      }
+      if (
+        existingCase?.restoredOn &&
+        draft.contractedOn &&
+        existingCase.contractedOn.getTime() !== draft.contractedOn.getTime()
+      ) {
+        throw new ContractError('재수임한 고객의 최초 계약일은 변경할 수 없습니다.');
+      }
       await tx.customer.update({
         where: { id: customer.id },
         data: {
@@ -978,12 +1009,6 @@ export async function updateCustomerProfile(
         },
       });
       if (isCancelledStatus(customer.status.code)) {
-        if (draft.retainerFee !== null) {
-          await tx.customerCase.update({
-            where: { customerId: customer.id },
-            data: { retainerFee: draft.retainerFee },
-          });
-        }
         return;
       }
       if (existingCase) {
@@ -1027,6 +1052,12 @@ export async function updateCustomerProfile(
     });
     return { result: { status: 'ok', id: customer.id }, headers };
   } catch (error) {
+    if (error instanceof ContractError) {
+      return {
+        result: { status: 'invalid', fieldErrors: { retainerFee: error.message } },
+        headers,
+      };
+    }
     if (error instanceof CustomerStatusChangedError) {
       return {
         result: {
@@ -1070,6 +1101,12 @@ export async function deleteCustomer(
     }
     await prisma.$transaction(async (tx) => {
       await lockCustomerContract(tx, customer.id);
+      await tx.contractAudit.deleteMany({
+        where: { customerCase: { customerId: customer.id } },
+      });
+      await tx.retainerChangeRequest.deleteMany({
+        where: { customerCase: { customerId: customer.id } },
+      });
       await tx.customerContractCancellation.deleteMany({
         where: { customerCase: { customerId: customer.id } },
       });
@@ -1201,12 +1238,12 @@ export async function readCustomer(
         headers,
       };
     }
-    const installments = await readCustomerInstallments(customer.id);
+    const installments = await readCustomerInstallments(customer.id, true);
     if (installments === null) {
       return { result: { status: 'failed' }, headers };
     }
     const netReceived = installments.reduce((sum, row) => sum + row.receivedAmount, 0);
-    const previousRefunds = await readPreviousContractRefunds(prisma, customer.id);
+    const previousRefunds = await readAllContractRefunds(prisma, customer.id);
     return {
       result: {
         status: 'ok',

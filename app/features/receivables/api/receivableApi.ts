@@ -3,7 +3,6 @@ import {
   isReceivablePlanMemoListResponse,
   isReceivablePlanMemoResponse,
   isReceivableRefundResponse,
-  isReceivableRestoreResponse,
   isReceivableCalendarResponse,
   isReceivableDetail,
   isReceivableInstallmentResponse,
@@ -22,8 +21,6 @@ import type {
   ReceivablePlanMemoSubmission,
   ReceivableRefundResponse,
   ReceivableRefundSubmission,
-  ReceivableRestoreResponse,
-  ReceivableRestoreSubmission,
   ReceivableCalendarParams,
   ReceivableCalendarResponse,
   ReceivableDetail,
@@ -124,26 +121,6 @@ export async function requestReceivableRefund(
     body: submission,
   });
   if (!isReceivableRefundResponse(result.body)) {
-    throw new ApiError(result.status, result.body);
-  }
-  return result.body;
-}
-
-export async function requestReceivableRestore(
-  customerId: string,
-  submission: ReceivableRestoreSubmission,
-): Promise<ReceivableRestoreResponse> {
-  const result = await apiClient(
-    `${receivablesApiPath}/${encodeURIComponent(customerId)}/restore`,
-    {
-      method: 'POST',
-      body: submission,
-    },
-  );
-  if (!isReceivableRestoreResponse(result.body)) {
-    throw new ApiError(result.status, result.body);
-  }
-  if (!result.ok && result.body.formError === undefined) {
     throw new ApiError(result.status, result.body);
   }
   return result.body;

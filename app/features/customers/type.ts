@@ -233,6 +233,7 @@ export type CustomerProfileSubmission = {
   firstProcessedOn: string | null;
   contractedOn: string | null;
   retainerFee: string | null;
+  retainerChangeReason?: string;
 };
 
 export type CustomerProfileResponse = {
@@ -381,12 +382,15 @@ export type ContractCancellationFieldErrors = {
   cancelledOn?: string;
   reason?: string;
   expectedRefundAmount?: string;
+  retainerFee?: string;
 };
 
 export type ContractCancellationSubmission = {
   cancelledOn: string;
   reason: string;
   expectedRefundAmount: string;
+  retainerFee?: string | null;
+  retainerChangeReason?: string;
 };
 
 export type ContractCancellationResponse = {
@@ -766,6 +770,7 @@ export type InstallmentListItem = {
   promisedOn: string;
   scheduledAmount: number;
   receivedAmount: number;
+  closed?: boolean;
 };
 
 export type InstallmentListResponse = {

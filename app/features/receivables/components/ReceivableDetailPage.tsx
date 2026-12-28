@@ -13,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from '~/components/ui/table';
+import { ContractManagementSection } from '~/features/contracts/components/ContractManagementSection';
 import { CustomerDetailDialog } from '~/features/customers/components/CustomerDetailDialog';
 import { installmentScheduleLabel } from '~/features/customers/type';
 import { ReceivableAdjustmentDialog } from '~/features/receivables/components/ReceivableAdjustmentDialog';
@@ -183,42 +184,31 @@ function CancellationSummary({ detail }: { detail: ReceivableDetail }): JSX.Elem
   );
 }
 
-function planScheduledTotal(plans: ReceivablePlanItem[]): number {
-  return plans.reduce((sum, plan) => sum + plan.scheduledAmount, 0);
-}
-
 function PlanAmountNotice({
   plans,
-  totalRetainer,
-  previousRefundAmount,
+  remainingRetainer,
   cancelled,
 }: {
   plans: ReceivablePlanItem[];
-  totalRetainer: number;
-  previousRefundAmount: number;
+  remainingRetainer: number;
   cancelled: boolean;
 }): JSX.Element | null {
   if (cancelled || plans.length === 0) {
     return null;
   }
-  const scheduledTotal = planScheduledTotal(plans);
-  const expectedTotal = totalRetainer + previousRefundAmount;
-  if (scheduledTotal === expectedTotal) {
+  const scheduledTotal = plans.reduce((sum, plan) => sum + plan.remainingAmount, 0);
+  if (scheduledTotal === remainingRetainer) {
     return null;
   }
-  const difference = Math.abs(scheduledTotal - expectedTotal);
-  const comparison = scheduledTotal > expectedTotal ? '많습니다' : '적습니다';
-  const targetLabel =
-    previousRefundAmount > 0
-      ? `총 수임료와 이전 환불액의 합계 ${formatWon(expectedTotal)}`
-      : `총 수임료 ${formatWon(totalRetainer)}`;
+  const difference = Math.abs(scheduledTotal - remainingRetainer);
+  const comparison = scheduledTotal > remainingRetainer ? '많습니다' : '적습니다';
   return (
     <p
       role="status"
       className="rounded-xl bg-destructive/10 px-5 py-4 text-sm font-medium text-destructive ring-1 ring-destructive/40"
     >
-      예정액 합계 {formatWon(scheduledTotal)}이 {targetLabel}보다 {formatWon(difference)}{' '}
-      {comparison}.
+      남은 예정액 합계 {formatWon(scheduledTotal)}이 남은 수임료 {formatWon(remainingRetainer)}보다{' '}
+      {formatWon(difference)} {comparison}.
     </p>
   );
 }
@@ -226,14 +216,12 @@ function PlanAmountNotice({
 function PlanTable({
   customerId,
   plans,
-  totalRetainer,
-  previousRefundAmount,
+  remainingRetainer,
   cancelled,
 }: {
   customerId: string;
   plans: ReceivablePlanItem[];
-  totalRetainer: number;
-  previousRefundAmount: number;
+  remainingRetainer: number;
   cancelled: boolean;
 }): JSX.Element {
   const [editing, setEditing] = useState<ReceivablePlanItem | null>(null);
@@ -324,12 +312,7 @@ function PlanTable({
           </TableBody>
         </Table>
       </div>
-      <PlanAmountNotice
-        plans={plans}
-        totalRetainer={totalRetainer}
-        previousRefundAmount={previousRefundAmount}
-        cancelled={cancelled}
-      />
+      <PlanAmountNotice plans={plans} remainingRetainer={remainingRetainer} cancelled={cancelled} />
       {editing ? (
         <ReceivableInstallmentDialog
           key={editing.id}
@@ -432,12 +415,12 @@ export function ReceivableDetailPage(): JSX.Element {
       <PlanTable
         customerId={detail.data.customer.id}
         plans={detail.data.plans}
-        totalRetainer={detail.data.customer.totalRetainer}
-        previousRefundAmount={detail.data.customer.previousRefundAmount}
+        remainingRetainer={detail.data.customer.remainingRetainer}
         cancelled={detail.data.customer.cancelled}
       />
       <ReceivablePlanMemoSection customerId={detail.data.customer.id} />
       <PaymentTable payments={detail.data.payments} />
+      <ContractManagementSection customerId={detail.data.customer.id} />
     </div>
   );
 }

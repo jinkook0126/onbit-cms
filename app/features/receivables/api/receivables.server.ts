@@ -154,6 +154,7 @@ async function readScopedReceivables(
   const promisedOn = promisedOnFilter(query.from, query.to);
   const excludeHeld = query.status === 'OVERDUE' || query.status === 'SCHEDULED';
   const where: Prisma.CustomerInstallmentWhereInput = {
+    closedOn: null,
     ...(promisedOn === undefined ? {} : { promisedOn }),
     customerCase: {
       customer: {
@@ -261,6 +262,7 @@ export async function readReceivableSchedule(
     const promisedOn = formatPromisedOn(query.promisedOn);
     const rows = await prisma.customerInstallment.findMany({
       where: {
+        closedOn: null,
         promisedOn: query.promisedOn,
         customerCase: {
           customer: {
@@ -363,6 +365,7 @@ export async function readReceivableCalendar(
     const name = query.name.trim().slice(0, MAX_CUSTOMER_KEYWORD_LENGTH);
     const rows = await prisma.customerInstallment.findMany({
       where: {
+        closedOn: null,
         promisedOn: { gte: bounds.start, lte: bounds.end },
         customerCase: {
           customer: {

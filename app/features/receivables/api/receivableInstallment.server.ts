@@ -1,3 +1,4 @@
+import { lockCustomerContract } from '~/features/customers/api/customerContractLock.server';
 import { parseContactDate } from '~/features/customers/api/customerDates.server';
 import {
   readAccessibleCustomer,
@@ -81,24 +82,29 @@ export async function updateReceivableInstallment(
       return { result: { status: 'not-found' }, headers };
     }
     const saved = await prisma.$transaction(async (tx) => {
+      await lockCustomerContract(tx, customer.id);
       const installment = await tx.customerInstallment.findFirst({
-        where: { id: installmentId, customerCase: { customerId: customer.id } },
+        where: { id: installmentId, closedOn: null, customerCase: { customerId: customer.id } },
         select: {
           id: true,
           kind: true,
           sequence: true,
           receivedAmount: true,
+          scheduledAmount: true,
           customerCaseId: true,
         },
       });
       if (!installment) {
         return { status: 'not-found' } as const;
       }
+      if (installment.kind === 'ADJUSTMENT' && scheduledAmount !== installment.scheduledAmount) {
+        return { status: 'adjustment-approval' } as const;
+      }
       if (scheduledAmount < installment.receivedAmount) {
         return { status: 'below-received' } as const;
       }
       const updated = await tx.customerInstallment.updateMany({
-        where: { id: installment.id, receivedAmount: { lte: scheduledAmount } },
+        where: { id: installment.id, closedOn: null, receivedAmount: { lte: scheduledAmount } },
         data: { promisedOn, scheduledAmount },
       });
       if (updated.count !== 1) {
@@ -124,6 +130,17 @@ export async function updateReceivableInstallment(
       }
       return { status: 'ok', id: installment.id } as const;
     });
+    if (saved.status === 'adjustment-approval') {
+      return {
+        result: {
+          status: 'invalid',
+          fieldErrors: {
+            scheduledAmount: '조정 수임료 금액은 고객 상세에서 총수임료 변경 승인을 요청하세요.',
+          },
+        },
+        headers,
+      };
+    }
     if (saved.status === 'below-received') {
       return {
         result: {
@@ -208,15 +225,19 @@ export async function createReceivableInstallment(
       return { result: { status: 'cancelled' }, headers };
     }
     const saved = await prisma.$transaction(async (tx) => {
+      await lockCustomerContract(tx, customer.id);
       const customerCase = await tx.customerCase.findUnique({
         where: { customerId: customer.id },
-        select: { id: true },
+        select: { id: true, cancelledOn: true },
       });
       if (!customerCase) {
         return { status: 'not-found' } as const;
       }
+      if (customerCase.cancelledOn !== null) {
+        return { status: 'cancelled' } as const;
+      }
       const existing = await tx.customerInstallment.findMany({
-        where: { customerCaseId: customerCase.id },
+        where: { customerCaseId: customerCase.id, closedOn: null },
         select: { kind: true, sequence: true },
       });
       if (kind === 'DEPOSIT') {
@@ -242,7 +263,14 @@ export async function createReceivableInstallment(
       const sequences = existing
         .filter((row) => row.kind === 'INSTALLMENT')
         .map((row) => row.sequence);
-      const sequence = sequences.length === 0 ? 1 : Math.max(...sequences) + 1;
+      let sequence = sequences.length === 0 ? 1 : Math.max(...sequences) + 1;
+      if (sequence > MAX_INSTALLMENT_COUNT) {
+        const used = new Set(existing.map((row) => row.sequence));
+        sequence = 1;
+        while (used.has(sequence)) {
+          sequence += 1;
+        }
+      }
       if (sequence > MAX_INSTALLMENT_COUNT) {
         return { status: 'limit' } as const;
       }
@@ -317,8 +345,9 @@ export async function deleteReceivableInstallment(
       return { result: { status: 'not-found' }, headers };
     }
     const saved = await prisma.$transaction(async (tx) => {
+      await lockCustomerContract(tx, customer.id);
       const installment = await tx.customerInstallment.findFirst({
-        where: { id: installmentId, customerCase: { customerId: customer.id } },
+        where: { id: installmentId, closedOn: null, customerCase: { customerId: customer.id } },
         select: {
           id: true,
           kind: true,
@@ -334,7 +363,7 @@ export async function deleteReceivableInstallment(
         return { status: 'paid' } as const;
       }
       const removed = await tx.customerInstallment.deleteMany({
-        where: { id: installment.id, receivedAmount: 0, payments: { none: {} } },
+        where: { id: installment.id, closedOn: null, receivedAmount: 0, payments: { none: {} } },
       });
       if (removed.count !== 1) {
         return { status: 'paid' } as const;
@@ -347,7 +376,11 @@ export async function deleteReceivableInstallment(
       }
       if (installment.kind === 'INSTALLMENT') {
         const remaining = await tx.customerInstallment.findMany({
-          where: { customerCaseId: installment.customerCaseId, kind: 'INSTALLMENT' },
+          where: {
+            customerCaseId: installment.customerCaseId,
+            kind: 'INSTALLMENT',
+            closedOn: null,
+          },
           orderBy: { sequence: 'asc' },
           select: { promisedOn: true },
         });
