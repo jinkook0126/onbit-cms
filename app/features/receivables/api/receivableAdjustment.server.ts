@@ -1,3 +1,4 @@
+import { lockCustomerContract } from '~/features/customers/api/customerContractLock.server';
 import { parseContactDate } from '~/features/customers/api/customerDates.server';
 import {
   readAccessibleCustomer,
@@ -100,6 +101,20 @@ export async function saveReceivableAdjustment(
       return { result: { status: 'unavailable' }, headers };
     }
     const saved = await prisma.$transaction(async (tx) => {
+      await lockCustomerContract(tx, customer.id);
+      const current = await tx.customerCase.findUnique({
+        where: { id: customerCase.id },
+        select: {
+          cancelledOn: true,
+          customer: { select: { status: { select: { code: true } } } },
+        },
+      });
+      if (!current) {
+        return { status: 'unavailable' } as const;
+      }
+      if (current.cancelledOn === null || !isCancelledStatus(current.customer.status.code)) {
+        return { status: 'unavailable' } as const;
+      }
       const existing = await tx.customerInstallment.findFirst({
         where: { customerCaseId: customerCase.id, kind: 'ADJUSTMENT' },
         select: { id: true, receivedAmount: true },
@@ -138,6 +153,9 @@ export async function saveReceivableAdjustment(
       });
       return { status: 'ok', id: customerCase.id } as const;
     });
+    if (saved.status === 'unavailable') {
+      return { result: saved, headers };
+    }
     if (saved.status === 'below-received') {
       return {
         result: {

@@ -159,19 +159,20 @@ model User {
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  company             Company?              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company             Company?                       @relation(fields: [companyId], references: [id], onDelete: Restrict)
   /// 소속 팀. 아직 없으면 NULL이다.
-  teamId              String?               @map("team_id") @db.Uuid
-  team                Team?                 @relation("TeamMembers", fields: [teamId], references: [id], onDelete: Restrict)
-  ledTeams            Team[]                @relation("TeamLeader")
-  assignedCustomers   Customer[]            @relation("CustomerAssignee")
-  actedConsultations  Consultation[]        @relation("ConsultationActor")
-  editedConsultations Consultation[]        @relation("ConsultationEditor")
-  actedPlanMemos      InstallmentPlanMemo[] @relation("PlanMemoActor")
-  editedPlanMemos     InstallmentPlanMemo[] @relation("PlanMemoEditor")
-  actedPayments       InstallmentPayment[]  @relation("PaymentActor")
-  actedRefunds        InstallmentRefund[]   @relation("RefundActor")
+  teamId              String?                        @map("team_id") @db.Uuid
+  team                Team?                          @relation("TeamMembers", fields: [teamId], references: [id], onDelete: Restrict)
+  ledTeams            Team[]                         @relation("TeamLeader")
+  assignedCustomers   Customer[]                     @relation("CustomerAssignee")
+  actedConsultations  Consultation[]                 @relation("ConsultationActor")
+  editedConsultations Consultation[]                 @relation("ConsultationEditor")
+  actedPlanMemos      InstallmentPlanMemo[]          @relation("PlanMemoActor")
+  editedPlanMemos     InstallmentPlanMemo[]          @relation("PlanMemoEditor")
+  actedPayments       InstallmentPayment[]           @relation("PaymentActor")
+  actedRefunds        InstallmentRefund[]            @relation("RefundActor")
   customerFavorites   CustomerFavorite[]
+  restoredContracts   CustomerContractCancellation[]
 
   @@index([companyId])
   @@index([teamId])
@@ -336,13 +337,38 @@ model CustomerCase {
   createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  customer     Customer              @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  caseType     CaseTypeOption        @relation(fields: [caseTypeId], references: [id], onDelete: Restrict)
-  installments CustomerInstallment[]
-  planMemos    InstallmentPlanMemo[]
+  customer            Customer                       @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  caseType            CaseTypeOption                 @relation(fields: [caseTypeId], references: [id], onDelete: Restrict)
+  installments        CustomerInstallment[]
+  planMemos           InstallmentPlanMemo[]
+  cancellationHistory CustomerContractCancellation[]
 
   @@index([caseTypeId])
   @@map("customer_cases")
+}
+
+/// 재수임할 때 보존하는 이전 계약취소 및 환불 기록.
+model CustomerContractCancellation {
+  id                   String    @id @default(uuid()) @db.Uuid
+  customerCaseId       String    @map("customer_case_id") @db.Uuid
+  cancelledOn          DateTime  @map("cancelled_on") @db.Date
+  cancelReason         String    @map("cancel_reason")
+  expectedRefundAmount Int       @map("expected_refund_amount")
+  adjustedRetainerFee  Int?      @map("adjusted_retainer_fee")
+  adjustmentPaidOn     DateTime? @map("adjustment_paid_on") @db.Date
+  refundedAmount       Int?      @map("refunded_amount")
+  refundCompletedOn    DateTime? @map("refund_completed_on") @db.Date
+  /// 재수임으로 전환한 사용자.
+  restoredById         String    @map("restored_by_id") @db.Uuid
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  customerCase CustomerCase @relation(fields: [customerCaseId], references: [id], onDelete: Restrict)
+  restoredBy   User         @relation(fields: [restoredById], references: [id], onDelete: Restrict)
+
+  @@index([customerCaseId])
+  @@index([restoredById])
+  @@index([refundCompletedOn])
+  @@map("customer_contract_cancellations")
 }
 
 /// 수임 사건의 납부 일정. 계약금 한 줄과 회차 줄을 함께 둔다.

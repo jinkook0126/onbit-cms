@@ -39,6 +39,7 @@ export default [
   route('api/receivables/:customerId/installments', 'routes/api.receivable-installments.ts'),
   route('api/receivables/:customerId/adjustment', 'routes/api.receivable-adjustment.ts'),
   route('api/receivables/:customerId/refund', 'routes/api.receivable-refund.ts'),
+  route('api/receivables/:customerId/restore', 'routes/api.receivable-restore.ts'),
   route(
     'api/receivables/:customerId/installments/:installmentId',
     'routes/api.receivable-installment.ts',

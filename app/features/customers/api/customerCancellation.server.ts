@@ -4,6 +4,7 @@ import {
   toOptionRef,
 } from '~/features/customers/api/customerCatalog.server';
 import { syncLatestNextContact } from '~/features/customers/api/customerConsultations.server';
+import { lockCustomerContract } from '~/features/customers/api/customerContractLock.server';
 import { parseContactDate } from '~/features/customers/api/customerDates.server';
 import {
   readAccessibleCustomer,
@@ -114,6 +115,7 @@ export async function cancelCustomerContract(
     }
 
     const outcome = await prisma.$transaction(async (tx) => {
+      await lockCustomerContract(tx, customer.id);
       const customerCase = await tx.customerCase.findUnique({
         where: { customerId: customer.id },
         select: { id: true, cancelledOn: true },

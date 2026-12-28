@@ -21,6 +21,7 @@ import { ReceivableInstallmentDialog } from '~/features/receivables/components/R
 import { ReceivablePaymentDialog } from '~/features/receivables/components/ReceivablePaymentDialog';
 import { ReceivablePlanMemoSection } from '~/features/receivables/components/ReceivablePlanMemoSection';
 import { ReceivableRefundDialog } from '~/features/receivables/components/ReceivableRefundDialog';
+import { ReceivableRestoreDialog } from '~/features/receivables/components/ReceivableRestoreDialog';
 import { ReceivableScheduleAddDialog } from '~/features/receivables/components/ReceivableScheduleAddDialog';
 import { ReceivableStatusBadge } from '~/features/receivables/components/ReceivableStatusBadge';
 import { useReceivableDetail } from '~/features/receivables/hooks/useReceivableDetail';
@@ -149,11 +150,14 @@ function CancellationSummary({ detail }: { detail: ReceivableDetail }): JSX.Elem
     <div className="grid gap-3 rounded-lg border border-border px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm font-medium text-foreground">계약이 취소된 고객입니다.</p>
-        {customer.cancelledOn ? (
-          <p className="text-sm text-muted-foreground">
-            취소일 <time dateTime={customer.cancelledOn}>{customer.cancelledOn}</time>
-          </p>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-3">
+          {customer.cancelledOn ? (
+            <p className="text-sm text-muted-foreground">
+              취소일 <time dateTime={customer.cancelledOn}>{customer.cancelledOn}</time>
+            </p>
+          ) : null}
+          <ReceivableRestoreDialog detail={detail} />
+        </div>
       </div>
       {customer.cancelReason ? (
         <p className="text-sm text-muted-foreground">취소 사유 {customer.cancelReason}</p>
@@ -186,28 +190,35 @@ function planScheduledTotal(plans: ReceivablePlanItem[]): number {
 function PlanAmountNotice({
   plans,
   totalRetainer,
+  previousRefundAmount,
   cancelled,
 }: {
   plans: ReceivablePlanItem[];
   totalRetainer: number;
+  previousRefundAmount: number;
   cancelled: boolean;
 }): JSX.Element | null {
   if (cancelled || plans.length === 0) {
     return null;
   }
   const scheduledTotal = planScheduledTotal(plans);
-  if (scheduledTotal === totalRetainer) {
+  const expectedTotal = totalRetainer + previousRefundAmount;
+  if (scheduledTotal === expectedTotal) {
     return null;
   }
-  const difference = Math.abs(scheduledTotal - totalRetainer);
-  const comparison = scheduledTotal > totalRetainer ? '많습니다' : '적습니다';
+  const difference = Math.abs(scheduledTotal - expectedTotal);
+  const comparison = scheduledTotal > expectedTotal ? '많습니다' : '적습니다';
+  const targetLabel =
+    previousRefundAmount > 0
+      ? `총 수임료와 이전 환불액의 합계 ${formatWon(expectedTotal)}`
+      : `총 수임료 ${formatWon(totalRetainer)}`;
   return (
     <p
       role="status"
       className="rounded-xl bg-destructive/10 px-5 py-4 text-sm font-medium text-destructive ring-1 ring-destructive/40"
     >
-      예정액 합계 {formatWon(scheduledTotal)}이 총 수임료 {formatWon(totalRetainer)}보다{' '}
-      {formatWon(difference)} {comparison}.
+      예정액 합계 {formatWon(scheduledTotal)}이 {targetLabel}보다 {formatWon(difference)}{' '}
+      {comparison}.
     </p>
   );
 }
@@ -216,11 +227,13 @@ function PlanTable({
   customerId,
   plans,
   totalRetainer,
+  previousRefundAmount,
   cancelled,
 }: {
   customerId: string;
   plans: ReceivablePlanItem[];
   totalRetainer: number;
+  previousRefundAmount: number;
   cancelled: boolean;
 }): JSX.Element {
   const [editing, setEditing] = useState<ReceivablePlanItem | null>(null);
@@ -311,7 +324,12 @@ function PlanTable({
           </TableBody>
         </Table>
       </div>
-      <PlanAmountNotice plans={plans} totalRetainer={totalRetainer} cancelled={cancelled} />
+      <PlanAmountNotice
+        plans={plans}
+        totalRetainer={totalRetainer}
+        previousRefundAmount={previousRefundAmount}
+        cancelled={cancelled}
+      />
       {editing ? (
         <ReceivableInstallmentDialog
           key={editing.id}
@@ -415,6 +433,7 @@ export function ReceivableDetailPage(): JSX.Element {
         customerId={detail.data.customer.id}
         plans={detail.data.plans}
         totalRetainer={detail.data.customer.totalRetainer}
+        previousRefundAmount={detail.data.customer.previousRefundAmount}
         cancelled={detail.data.customer.cancelled}
       />
       <ReceivablePlanMemoSection customerId={detail.data.customer.id} />

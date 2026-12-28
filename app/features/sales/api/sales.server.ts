@@ -134,58 +134,75 @@ async function readMemberStats(
   const refunds = new Map<string, number>();
 
   if (memberIds.length > 0) {
-    const [processedRows, retainedRows, caseRefundRows, paymentRefundRows] = await Promise.all([
-      prisma.customer.findMany({
-        where: {
-          companyId,
-          assigneeId: { in: memberIds },
-          firstProcessedOn: period,
-        },
-        select: { assigneeId: true },
-      }),
-      prisma.customerCase.findMany({
-        where: {
-          contractedOn: period,
-          customer: { companyId, assigneeId: { in: memberIds } },
-        },
-        select: {
-          retainerFee: true,
-          customer: { select: { assigneeId: true } },
-        },
-      }),
-      prisma.customerCase.findMany({
-        where: {
-          refundCompletedOn: period,
-          customer: { companyId, assigneeId: { in: memberIds } },
-        },
-        select: {
-          refundedAmount: true,
-          customer: { select: { assigneeId: true } },
-        },
-      }),
-      prisma.installmentRefund.findMany({
-        where: {
-          refundedOn: period,
-          payment: {
-            installment: {
-              customerCase: { customer: { companyId, assigneeId: { in: memberIds } } },
+    const [processedRows, retainedRows, caseRefundRows, previousRefundRows, paymentRefundRows] =
+      await Promise.all([
+        prisma.customer.findMany({
+          where: {
+            companyId,
+            assigneeId: { in: memberIds },
+            firstProcessedOn: period,
+          },
+          select: { assigneeId: true },
+        }),
+        prisma.customerCase.findMany({
+          where: {
+            contractedOn: period,
+            customer: { companyId, assigneeId: { in: memberIds } },
+          },
+          select: {
+            retainerFee: true,
+            customer: { select: { assigneeId: true } },
+          },
+        }),
+        prisma.customerCase.findMany({
+          where: {
+            refundCompletedOn: period,
+            customer: { companyId, assigneeId: { in: memberIds } },
+          },
+          select: {
+            refundedAmount: true,
+            customer: { select: { assigneeId: true } },
+          },
+        }),
+        prisma.customerContractCancellation.findMany({
+          where: {
+            refundCompletedOn: period,
+            customerCase: { customer: { companyId, assigneeId: { in: memberIds } } },
+          },
+          select: {
+            refundedAmount: true,
+            customerCase: { select: { customer: { select: { assigneeId: true } } } },
+          },
+        }),
+        prisma.installmentRefund.findMany({
+          where: {
+            refundedOn: period,
+            payment: {
+              installment: {
+                customerCase: { customer: { companyId, assigneeId: { in: memberIds } } },
+              },
             },
           },
-        },
-        select: {
-          amount: true,
-          payment: {
-            select: {
-              installment: {
-                select: {
-                  customerCase: { select: { customer: { select: { assigneeId: true } } } },
+          select: {
+            amount: true,
+            payment: {
+              select: {
+                installment: {
+                  select: {
+                    customerCase: { select: { customer: { select: { assigneeId: true } } } },
+                  },
                 },
               },
             },
           },
-        },
-      }),
-    ]);
+        }),
+      ]);
+    for (const row of previousRefundRows) {
+      const assigneeId = row.customerCase.customer.assigneeId;
+      if (assigneeId !== null) {
+        refunds.set(assigneeId, (refunds.get(assigneeId) ?? 0) + (row.refundedAmount ?? 0));
+      }
+    }
     for (const row of processedRows) {
       if (row.assigneeId === null) {
         continue;

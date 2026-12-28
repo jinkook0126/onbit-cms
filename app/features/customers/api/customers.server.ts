@@ -6,6 +6,10 @@ import {
   toOptionRef,
 } from '~/features/customers/api/customerCatalog.server';
 import { syncLatestNextContact } from '~/features/customers/api/customerConsultations.server';
+import {
+  lockCustomerContract,
+  readPreviousContractRefunds,
+} from '~/features/customers/api/customerContractLock.server';
 import { formatContactDate, parseContactDate } from '~/features/customers/api/customerDates.server';
 import { readTakenCustomerKeys } from '~/features/customers/api/customerIdentity.server';
 import { readCustomerInstallments } from '~/features/customers/api/customerInstallments.server';
@@ -899,6 +903,8 @@ export async function createCustomer(
   }
 }
 
+class CustomerStatusChangedError extends Error {}
+
 export async function updateCustomerProfile(
   request: Request,
   customerId: string,
@@ -947,6 +953,14 @@ export async function updateCustomerProfile(
     }
 
     await prisma.$transaction(async (tx) => {
+      await lockCustomerContract(tx, customer.id);
+      const latestCustomer = await tx.customer.findUnique({
+        where: { id: customer.id },
+        select: { statusId: true },
+      });
+      if (latestCustomer?.statusId !== customer.status.id) {
+        throw new CustomerStatusChangedError();
+      }
       const existingCase = await tx.customerCase.findUnique({
         where: { customerId: customer.id },
         select: { caseType: { select: catalogOptionRefSelect } },
@@ -1013,6 +1027,15 @@ export async function updateCustomerProfile(
     });
     return { result: { status: 'ok', id: customer.id }, headers };
   } catch (error) {
+    if (error instanceof CustomerStatusChangedError) {
+      return {
+        result: {
+          status: 'invalid',
+          fieldErrors: { statusId: '상담 상태가 변경되었습니다. 다시 열고 수정하세요.' },
+        },
+        headers,
+      };
+    }
     if (isUniqueConflict(error)) {
       return { result: { status: 'duplicate' }, headers };
     }
@@ -1046,6 +1069,10 @@ export async function deleteCustomer(
       return { result: { status: 'not-found' }, headers };
     }
     await prisma.$transaction(async (tx) => {
+      await lockCustomerContract(tx, customer.id);
+      await tx.customerContractCancellation.deleteMany({
+        where: { customerCase: { customerId: customer.id } },
+      });
       await tx.installmentPlanMemo.deleteMany({
         where: { customerCase: { customerId: customer.id } },
       });
@@ -1179,6 +1206,7 @@ export async function readCustomer(
       return { result: { status: 'failed' }, headers };
     }
     const netReceived = installments.reduce((sum, row) => sum + row.receivedAmount, 0);
+    const previousRefunds = await readPreviousContractRefunds(prisma, customer.id);
     return {
       result: {
         status: 'ok',
@@ -1187,7 +1215,7 @@ export async function readCustomer(
           caseType: toOptionRef(customerCase.caseType),
           contractedOn: formatContactDate(customerCase.contractedOn),
           retainerFee: customerCase.retainerFee,
-          remainingRetainer: Math.max(customerCase.retainerFee - netReceived, 0),
+          remainingRetainer: Math.max(customerCase.retainerFee - netReceived + previousRefunds, 0),
         },
       },
       headers,
@@ -1238,12 +1266,14 @@ export async function updateCustomerStatus(
       return { result: { status: 'locked' }, headers };
     }
 
-    const updated = await prisma.customer.update({
-      where: { id: customer.id },
+    const updated = await prisma.customer.updateMany({
+      where: { id: customer.id, statusId: customer.status.id },
       data: { statusId: target.id },
-      select: { status: { select: catalogOptionRefSelect } },
     });
-    return { result: { status: 'ok', customerStatus: toOptionRef(updated.status) }, headers };
+    if (updated.count !== 1) {
+      return { result: { status: 'locked' }, headers };
+    }
+    return { result: { status: 'ok', customerStatus: toOptionRef(target) }, headers };
   } catch (error) {
     if (isMissingRecord(error)) {
       return { result: { status: 'not-found' }, headers };

@@ -112,7 +112,7 @@ async function readRefundedAmount(
   visibility: Prisma.CustomerWhereInput,
   period: { gte: Date; lte: Date },
 ): Promise<number> {
-  const [caseRefunds, paymentRefunds] = await Promise.all([
+  const [caseRefunds, paymentRefunds, previousRefunds] = await Promise.all([
     prisma.customerCase.aggregate({
       where: { refundCompletedOn: period, customer: visibility },
       _sum: { refundedAmount: true },
@@ -124,8 +124,16 @@ async function readRefundedAmount(
       },
       _sum: { amount: true },
     }),
+    prisma.customerContractCancellation.aggregate({
+      where: { refundCompletedOn: period, customerCase: { customer: visibility } },
+      _sum: { refundedAmount: true },
+    }),
   ]);
-  return (caseRefunds._sum.refundedAmount ?? 0) + (paymentRefunds._sum.amount ?? 0);
+  return (
+    (caseRefunds._sum.refundedAmount ?? 0) +
+    (paymentRefunds._sum.amount ?? 0) +
+    (previousRefunds._sum.refundedAmount ?? 0)
+  );
 }
 
 async function readSchedule(

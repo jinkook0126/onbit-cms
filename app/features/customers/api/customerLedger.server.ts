@@ -1,4 +1,8 @@
 import { syncLatestNextContact } from '~/features/customers/api/customerConsultations.server';
+import {
+  lockCustomerContract,
+  readPreviousContractRefunds,
+} from '~/features/customers/api/customerContractLock.server';
 import { formatContactDate, parseContactDate } from '~/features/customers/api/customerDates.server';
 import { readPaymentAmount } from '~/features/customers/api/customerInstallments.server';
 import {
@@ -20,6 +24,7 @@ import type {
   RefundSource,
   RefundSubmission,
 } from '~/features/customers/type';
+import type { Prisma } from '../../../../generated/prisma/client';
 
 export type LedgerListResult =
   | { status: 'ok'; entries: LedgerEntry[]; refundSources: RefundSource[] }
@@ -34,6 +39,17 @@ function refundableAmount(
   receivedAmount: number,
 ): number {
   return Math.max(Math.min(paymentAmount - refundedAmount, receivedAmount), 0);
+}
+
+async function readTotalReceived(
+  db: Prisma.TransactionClient,
+  customerId: string,
+): Promise<number> {
+  const result = await db.customerInstallment.aggregate({
+    where: { customerCase: { customerId } },
+    _sum: { receivedAmount: true },
+  });
+  return result._sum.receivedAmount ?? 0;
 }
 
 export async function readLedger(
@@ -66,6 +82,11 @@ export async function readLedger(
     });
     const entries: (LedgerEntry & { createdAt: Date })[] = [];
     const refundSources: RefundSource[] = [];
+    const previousRefunds = await readPreviousContractRefunds(prisma, customer.id);
+    const totalAvailable =
+      previousRefunds > 0
+        ? Math.max((await readTotalReceived(prisma, customer.id)) - previousRefunds, 0)
+        : Number.MAX_SAFE_INTEGER;
     for (const payment of payments) {
       const refunded = payment.refunds.reduce((sum, refund) => sum + refund.amount, 0);
       entries.push({
@@ -88,10 +109,9 @@ export async function readLedger(
           createdAt: refund.createdAt,
         });
       }
-      const available = refundableAmount(
-        payment.amount,
-        refunded,
-        payment.installment.receivedAmount,
+      const available = Math.min(
+        refundableAmount(payment.amount, refunded, payment.installment.receivedAmount),
+        totalAvailable,
       );
       if (available > 0) {
         refundSources.push({
@@ -223,6 +243,7 @@ export async function createInstallmentRefund(
       return { result: { status: 'not-found' }, headers };
     }
     const refundId = await prisma.$transaction(async (tx) => {
+      await lockCustomerContract(tx, customer.id);
       const payment = await tx.installmentPayment.findFirst({
         where: {
           id: submission.paymentId,
@@ -239,10 +260,14 @@ export async function createInstallmentRefund(
         return { status: 'not-found' } as const;
       }
       const refunded = payment.refunds.reduce((sum, refund) => sum + refund.amount, 0);
-      const available = refundableAmount(
-        payment.amount,
-        refunded,
-        payment.installment.receivedAmount,
+      const previousRefunds = await readPreviousContractRefunds(tx, customer.id);
+      const totalAvailable =
+        previousRefunds > 0
+          ? Math.max((await readTotalReceived(tx, customer.id)) - previousRefunds, 0)
+          : Number.MAX_SAFE_INTEGER;
+      const available = Math.min(
+        refundableAmount(payment.amount, refunded, payment.installment.receivedAmount),
+        totalAvailable,
       );
       if (available <= 0) {
         return { status: 'exhausted' } as const;

@@ -1,3 +1,4 @@
+import { lockCustomerContract } from '~/features/customers/api/customerContractLock.server';
 import { parseContactDate } from '~/features/customers/api/customerDates.server';
 import {
   readAccessibleCustomer,
@@ -90,15 +91,32 @@ export async function completeReceivableRefund(
     if (customerCase.cancelledOn === null || customerCase.expectedRefundAmount === null) {
       return { result: { status: 'unavailable' }, headers };
     }
-    const saved = await prisma.customerCase.update({
-      where: { id: customerCase.id },
-      data: {
-        refundedAmount: draft.amount,
-        refundCompletedOn: draft.refundedOn,
-      },
-      select: { id: true },
+    const saved = await prisma.$transaction(async (tx) => {
+      await lockCustomerContract(tx, customer.id);
+      const current = await tx.customer.findUnique({
+        where: { id: customer.id },
+        select: { status: { select: { code: true } } },
+      });
+      if (!current || !isCancelledStatus(current.status.code)) {
+        return false;
+      }
+      const updated = await tx.customerCase.updateMany({
+        where: {
+          id: customerCase.id,
+          cancelledOn: { not: null },
+          expectedRefundAmount: { not: null },
+        },
+        data: {
+          refundedAmount: draft.amount,
+          refundCompletedOn: draft.refundedOn,
+        },
+      });
+      return updated.count === 1;
     });
-    return { result: { status: 'ok', id: saved.id }, headers };
+    if (!saved) {
+      return { result: { status: 'unavailable' }, headers };
+    }
+    return { result: { status: 'ok', id: customerCase.id }, headers };
   } catch (error) {
     console.error('환불 완료를 저장하지 못했습니다.', errorCodeLabel(error));
     return { result: { status: 'failed' }, headers };

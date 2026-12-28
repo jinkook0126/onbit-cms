@@ -35,6 +35,7 @@ export type ReceivableDetailResult =
 function summarizeInstallments(
   retainerFee: number,
   installments: InstallmentListItem[],
+  previousRefunds: number,
 ): Pick<
   ReceivableCustomerSummary,
   'depositReceived' | 'installmentReceived' | 'remainingRetainer'
@@ -51,7 +52,10 @@ function summarizeInstallments(
   return {
     depositReceived,
     installmentReceived,
-    remainingRetainer: Math.max(retainerFee - depositReceived - installmentReceived, 0),
+    remainingRetainer: Math.max(
+      retainerFee - depositReceived - installmentReceived + previousRefunds,
+      0,
+    ),
   };
 }
 
@@ -82,6 +86,10 @@ export async function readReceivableDetail(
         refundCompletedOn: true,
         adjustedRetainerFee: true,
         adjustmentPaidOn: true,
+        cancellationHistory: {
+          where: { refundCompletedOn: { not: null }, refundedAmount: { not: null } },
+          select: { id: true, refundedAmount: true, refundCompletedOn: true },
+        },
       },
     });
     if (!customerCase) {
@@ -131,6 +139,19 @@ export async function readReceivableDetail(
         amount: customerCase.refundedAmount,
       });
     }
+    let previousRefunds = 0;
+    for (const history of customerCase.cancellationHistory) {
+      if (history.refundCompletedOn !== null && history.refundedAmount !== null) {
+        previousRefunds += history.refundedAmount;
+        payments.push({
+          id: `refund-${history.id}`,
+          transactedOn: formatContactDate(history.refundCompletedOn),
+          direction: 'OUT',
+          schedule: '환불',
+          amount: history.refundedAmount,
+        });
+      }
+    }
     payments.sort((left, right) => {
       if (left.transactedOn !== right.transactedOn) {
         return left.transactedOn < right.transactedOn ? 1 : -1;
@@ -140,7 +161,7 @@ export async function readReceivableDetail(
       }
       return left.id < right.id ? 1 : -1;
     });
-    const received = summarizeInstallments(customerCase.retainerFee, installments);
+    const received = summarizeInstallments(customerCase.retainerFee, installments, previousRefunds);
     return {
       result: {
         status: 'ok',
@@ -160,6 +181,7 @@ export async function readReceivableDetail(
           cancelReason: customerCase.cancelReason,
           expectedRefundAmount: customerCase.expectedRefundAmount,
           refundedAmount: customerCase.refundedAmount,
+          previousRefundAmount: previousRefunds,
           refundCompletedOn: customerCase.refundCompletedOn
             ? formatContactDate(customerCase.refundCompletedOn)
             : null,
