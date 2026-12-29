@@ -100,6 +100,7 @@ export type ReceivableCustomerSummary = {
   installmentReceived: number;
   remainingRetainer: number;
   cancelled: boolean;
+  previousRefundAmount: number;
   cancelledOn: string | null;
   cancelReason: string | null;
   expectedRefundAmount: number | null;
@@ -263,6 +264,7 @@ function isReceivableCustomerSummary(value: unknown): value is ReceivableCustome
     isCount(value.installmentReceived) &&
     isCount(value.remainingRetainer) &&
     typeof value.cancelled === 'boolean' &&
+    isCount(value.previousRefundAmount) &&
     isNullableDateText(value.cancelledOn) &&
     isNullableText(value.cancelReason) &&
     isNullableCount(value.expectedRefundAmount) &&
@@ -560,6 +562,7 @@ export type ReceivableAdjustmentFieldErrors = {
 export type ReceivableAdjustmentSubmission = {
   adjustedRetainerFee: string;
   paidOn: string;
+  reason?: string;
 };
 
 export type ReceivableAdjustmentResponse = {

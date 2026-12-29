@@ -1,3 +1,4 @@
+import { readAllContractRefunds } from '~/features/customers/api/customerContractLock.server';
 import { seoulToday } from '~/features/customers/api/customerDates.server';
 import { readCustomerInstallments } from '~/features/customers/api/customerInstallments.server';
 import {
@@ -21,10 +22,12 @@ function customerSummaryFromInstallments(
   retainerFee: number,
   installments: InstallmentListItem[],
   today: string,
+  previousRefunds: number,
 ): CustomerSummary {
-  const netReceived = installments.reduce((sum, row) => sum + row.receivedAmount, 0);
+  const received = installments.reduce((sum, row) => sum + row.receivedAmount, 0);
+  const netReceived = Math.max(received - previousRefunds, 0);
   const overdue = installments.reduce((sum, row) => {
-    if (row.promisedOn >= today) {
+    if (row.closed || row.promisedOn >= today) {
       return sum;
     }
     return sum + Math.max(row.scheduledAmount - row.receivedAmount, 0);
@@ -33,7 +36,7 @@ function customerSummaryFromInstallments(
     totalAmount: retainerFee,
     deposit,
     netReceived,
-    remainingRetainer: Math.max(retainerFee - netReceived, 0),
+    remainingRetainer: Math.max(retainerFee - received + previousRefunds, 0),
     overdue,
   };
 }
@@ -59,10 +62,11 @@ export async function readCustomerSummary(
     if (!customerCase) {
       return { result: { status: 'not-found' }, headers };
     }
-    const installments = await readCustomerInstallments(customer.id);
+    const installments = await readCustomerInstallments(customer.id, true);
     if (installments === null) {
       return { result: { status: 'failed' }, headers };
     }
+    const previousRefunds = await readAllContractRefunds(prisma, customer.id);
     return {
       result: {
         status: 'ok',
@@ -71,6 +75,7 @@ export async function readCustomerSummary(
           customerCase.retainerFee,
           installments,
           seoulToday(),
+          previousRefunds,
         ),
       },
       headers,

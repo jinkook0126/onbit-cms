@@ -9,6 +9,7 @@ import {
 } from '~/components/ui/dialog';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
+import { Textarea } from '~/components/ui/textarea';
 import { CustomerNextContactField } from '~/features/customers/components/CustomerNextContactField';
 import { useReceivableAdjustmentForm } from '~/features/receivables/hooks/useReceivableAdjustmentForm';
 import { fieldLabel, sectionDescription } from '~/lib/styles';
@@ -83,8 +84,8 @@ export function ReceivableAdjustmentDialog({
             <DialogHeader>
               <DialogTitle>조정 수임료</DialogTitle>
               <DialogDescription className={sectionDescription}>
-                입력한 금액과 입금일이 분납 계획에 추가되고 캘린더에도 표시됩니다. 처음에는 총
-                수임료에서 계약금을 뺀 금액을 보여 줍니다.
+                계약취소 후 추가로 받을 금액입니다. 회사 관리자가 승인하면 기존 인정 수납액에 이
+                금액을 더한 값으로 총수임료가 변경되고 분납 일정이 등록됩니다.
               </DialogDescription>
             </DialogHeader>
             <div className="grid gap-2">
@@ -123,6 +124,22 @@ export function ReceivableAdjustmentDialog({
               clearable={false}
               onChange={form.changePaidOn}
             />
+            <div className="grid gap-2">
+              <Label htmlFor="receivable-adjustment-reason" className={fieldLabel}>
+                변경 사유
+              </Label>
+              <Textarea
+                id="receivable-adjustment-reason"
+                rows={2}
+                maxLength={500}
+                value={form.reason}
+                disabled={form.isSubmitting}
+                aria-required
+                onChange={(event) => {
+                  form.changeReason(event.currentTarget.value);
+                }}
+              />
+            </div>
             {form.formError ? (
               <p role="alert" className="text-sm text-destructive">
                 {form.formError}

@@ -1,4 +1,5 @@
 import { syncLatestNextContact } from '~/features/customers/api/customerConsultations.server';
+import { lockCustomerContract } from '~/features/customers/api/customerContractLock.server';
 import { formatContactDate, parseContactDate } from '~/features/customers/api/customerDates.server';
 import {
   readAccessibleCustomer,
@@ -28,6 +29,8 @@ const installmentSelect = {
   promisedOn: true,
   scheduledAmount: true,
   receivedAmount: true,
+  closedOn: true,
+  originalSequence: true,
 } as const;
 
 type InstallmentRow = {
@@ -37,6 +40,8 @@ type InstallmentRow = {
   promisedOn: Date;
   scheduledAmount: number;
   receivedAmount: number;
+  closedOn: Date | null;
+  originalSequence: number | null;
 };
 
 function toInstallmentListItem(row: InstallmentRow): InstallmentListItem | null {
@@ -46,20 +51,26 @@ function toInstallmentListItem(row: InstallmentRow): InstallmentListItem | null 
   return {
     id: row.id,
     kind: row.kind,
-    sequence: row.sequence,
+    sequence: row.closedOn !== null ? (row.originalSequence ?? row.sequence) : row.sequence,
     promisedOn: formatContactDate(row.promisedOn),
     scheduledAmount: row.scheduledAmount,
     receivedAmount: row.receivedAmount,
+    ...(row.closedOn !== null ? { closed: true } : {}),
   };
 }
 
 export async function readCustomerInstallments(
   customerId: string,
+  includeClosed = false,
 ): Promise<InstallmentListItem[] | null> {
   const customerCase = await prisma.customerCase.findUnique({
     where: { customerId },
     select: {
-      installments: { orderBy: { sequence: 'asc' }, select: installmentSelect },
+      installments: {
+        where: includeClosed ? {} : { closedOn: null },
+        orderBy: { sequence: 'asc' },
+        select: installmentSelect,
+      },
     },
   });
   if (!customerCase) {
@@ -168,7 +179,7 @@ export async function updateInstallmentPromise(
       return { result: { status: 'not-found' }, headers };
     }
     const installment = await prisma.customerInstallment.findFirst({
-      where: { id: installmentId, customerCase: { customerId: customer.id } },
+      where: { id: installmentId, closedOn: null, customerCase: { customerId: customer.id } },
       select: {
         id: true,
         kind: true,
@@ -204,9 +215,11 @@ export async function updateInstallmentPromise(
     }
 
     const outcome = await prisma.$transaction(async (tx) => {
+      await lockCustomerContract(tx, customer.id);
       const updated = await tx.customerInstallment.updateMany({
         where: {
           id: installment.id,
+          closedOn: null,
           promisedOn: installment.promisedOn,
           receivedAmount: { lt: installment.scheduledAmount },
         },
@@ -321,8 +334,9 @@ export async function createInstallmentPayment(
       return { result: { status: 'not-found' }, headers };
     }
     const outcome = await prisma.$transaction(async (tx) => {
+      await lockCustomerContract(tx, customer.id);
       const installment = await tx.customerInstallment.findFirst({
-        where: { id: installmentId, customerCase: { customerId: customer.id } },
+        where: { id: installmentId, closedOn: null, customerCase: { customerId: customer.id } },
         select: { id: true, scheduledAmount: true, receivedAmount: true },
       });
       if (!installment) {
@@ -338,6 +352,7 @@ export async function createInstallmentPayment(
       const updated = await tx.customerInstallment.updateMany({
         where: {
           id: installment.id,
+          closedOn: null,
           receivedAmount: { lte: installment.scheduledAmount - amount },
         },
         data: { receivedAmount: { increment: amount } },

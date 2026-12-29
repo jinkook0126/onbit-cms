@@ -1,4 +1,13 @@
+import {
+  loadContract,
+  reconcileContractSchedule,
+  writeContractAudit,
+} from '~/features/contracts/api/contractCore.server';
 import { syncLatestNextContact } from '~/features/customers/api/customerConsultations.server';
+import {
+  lockCustomerContract,
+  readAllContractRefunds,
+} from '~/features/customers/api/customerContractLock.server';
 import { formatContactDate, parseContactDate } from '~/features/customers/api/customerDates.server';
 import { readPaymentAmount } from '~/features/customers/api/customerInstallments.server';
 import {
@@ -20,6 +29,7 @@ import type {
   RefundSource,
   RefundSubmission,
 } from '~/features/customers/type';
+import type { Prisma } from '../../../../generated/prisma/client';
 
 export type LedgerListResult =
   | { status: 'ok'; entries: LedgerEntry[]; refundSources: RefundSource[] }
@@ -34,6 +44,17 @@ function refundableAmount(
   receivedAmount: number,
 ): number {
   return Math.max(Math.min(paymentAmount - refundedAmount, receivedAmount), 0);
+}
+
+async function readTotalReceived(
+  db: Prisma.TransactionClient,
+  customerId: string,
+): Promise<number> {
+  const result = await db.customerInstallment.aggregate({
+    where: { customerCase: { customerId } },
+    _sum: { receivedAmount: true },
+  });
+  return result._sum.receivedAmount ?? 0;
 }
 
 export async function readLedger(
@@ -59,14 +80,24 @@ export async function readLedger(
         method: true,
         createdAt: true,
         installment: { select: { receivedAmount: true } },
+        voidedAt: true,
         refunds: {
+          where: { voidedAt: null },
           select: { id: true, amount: true, refundedOn: true, reason: true, createdAt: true },
         },
       },
     });
     const entries: (LedgerEntry & { createdAt: Date })[] = [];
     const refundSources: RefundSource[] = [];
+    const previousRefunds = await readAllContractRefunds(prisma, customer.id);
+    const totalAvailable =
+      previousRefunds > 0
+        ? Math.max((await readTotalReceived(prisma, customer.id)) - previousRefunds, 0)
+        : Number.MAX_SAFE_INTEGER;
     for (const payment of payments) {
+      if (payment.voidedAt !== null) {
+        continue;
+      }
       const refunded = payment.refunds.reduce((sum, refund) => sum + refund.amount, 0);
       entries.push({
         id: payment.id,
@@ -88,10 +119,9 @@ export async function readLedger(
           createdAt: refund.createdAt,
         });
       }
-      const available = refundableAmount(
-        payment.amount,
-        refunded,
-        payment.installment.receivedAmount,
+      const available = Math.min(
+        refundableAmount(payment.amount, refunded, payment.installment.receivedAmount),
+        totalAvailable,
       );
       if (available > 0) {
         refundSources.push({
@@ -223,26 +253,33 @@ export async function createInstallmentRefund(
       return { result: { status: 'not-found' }, headers };
     }
     const refundId = await prisma.$transaction(async (tx) => {
+      await lockCustomerContract(tx, customer.id);
       const payment = await tx.installmentPayment.findFirst({
         where: {
           id: submission.paymentId,
+          voidedAt: null,
           installment: { customerCase: { customerId: customer.id } },
         },
         select: {
           id: true,
           amount: true,
           installment: { select: { id: true, receivedAmount: true } },
-          refunds: { select: { amount: true } },
+          refunds: { where: { voidedAt: null }, select: { amount: true } },
         },
       });
       if (!payment) {
         return { status: 'not-found' } as const;
       }
+      const beforeContract = await loadContract(tx, customer.id);
       const refunded = payment.refunds.reduce((sum, refund) => sum + refund.amount, 0);
-      const available = refundableAmount(
-        payment.amount,
-        refunded,
-        payment.installment.receivedAmount,
+      const previousRefunds = await readAllContractRefunds(tx, customer.id);
+      const totalAvailable =
+        previousRefunds > 0
+          ? Math.max((await readTotalReceived(tx, customer.id)) - previousRefunds, 0)
+          : Number.MAX_SAFE_INTEGER;
+      const available = Math.min(
+        refundableAmount(payment.amount, refunded, payment.installment.receivedAmount),
+        totalAvailable,
       );
       if (available <= 0) {
         return { status: 'exhausted' } as const;
@@ -268,12 +305,26 @@ export async function createInstallmentRefund(
         select: { id: true },
       });
       const totals = await tx.installmentRefund.aggregate({
-        where: { paymentId: payment.id },
+        where: { paymentId: payment.id, voidedAt: null },
         _sum: { amount: true },
       });
       if ((totals._sum.amount ?? 0) > payment.amount) {
         throw new RefundLimitError();
       }
+      await reconcileContractSchedule(tx, beforeContract, customer.id);
+      await writeContractAudit(tx, {
+        customerCaseId: beforeContract.id,
+        action: 'REFUND_COMPLETE',
+        targetType: 'PAYMENT_REFUND',
+        targetId: refund.id,
+        requestedById: actor.userId,
+        processedById: actor.userId,
+        beforeAmount: 0,
+        afterAmount: amount,
+        afterOn: refundedDate,
+        reason,
+        result: 'COMPLETED',
+      });
       await tx.consultation.create({
         data: {
           customerId: customer.id,

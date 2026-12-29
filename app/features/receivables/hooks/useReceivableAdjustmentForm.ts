@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { contractQueryKeys } from '~/features/contracts/api/contractQuery';
 import { customerQueryKeys } from '~/features/customers/api/customerQuery';
 import { requestReceivableAdjustment } from '~/features/receivables/api/receivableApi';
 import { receivableQueryKeys } from '~/features/receivables/api/receivableQuery';
@@ -16,6 +17,8 @@ type ReceivableAdjustmentFormState = {
   open: boolean;
   adjustedRetainerFee: string;
   paidOn: string;
+  reason: string;
+  changeReason: (value: string) => void;
   fieldErrors?: ReceivableAdjustmentFieldErrors;
   formError?: string;
   isSubmitting: boolean;
@@ -43,6 +46,7 @@ export function useReceivableAdjustmentForm(
   const [open, setOpen] = useState(false);
   const [adjustedRetainerFee, setAdjustedRetainerFee] = useState(initialAdjustedRetainerFee);
   const [paidOn, setPaidOn] = useState(initialPaidOn);
+  const [reason, setReason] = useState('');
   const mutation = useMutation({
     mutationFn: (submission: ReceivableAdjustmentSubmission) =>
       requestReceivableAdjustment(customerId, submission),
@@ -58,7 +62,8 @@ export function useReceivableAdjustmentForm(
         queryKey: customerQueryKeys.installments(customerId),
       });
       setOpen(false);
-      toast('조정 수임료를 분납 계획에 추가했습니다.');
+      void queryClient.invalidateQueries({ queryKey: contractQueryKeys.all });
+      toast('조정 수임료 변경 승인을 요청했습니다.');
     },
     onSettled: () => {
       submitLock.current = false;
@@ -72,6 +77,7 @@ export function useReceivableAdjustmentForm(
     }
     setAdjustedRetainerFee(initialAdjustedRetainerFee);
     setPaidOn(initialPaidOn);
+    setReason('');
     mutation.reset();
     setOpen(true);
   }
@@ -88,7 +94,7 @@ export function useReceivableAdjustmentForm(
       return;
     }
     submitLock.current = true;
-    mutation.mutate({ adjustedRetainerFee, paidOn });
+    mutation.mutate({ adjustedRetainerFee, paidOn, reason });
   }
 
   return {
@@ -104,6 +110,8 @@ export function useReceivableAdjustmentForm(
       setAdjustedRetainerFee(digitsOnly(event.target.value));
     },
     changePaidOn: setPaidOn,
+    reason,
+    changeReason: setReason,
     submitAdjustment,
   };
 }

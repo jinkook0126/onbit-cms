@@ -73,6 +73,7 @@ async function readDeposits(
 ): Promise<{ amount: number; deposits: TodayDeposit[] }> {
   const rows = await prisma.installmentPayment.findMany({
     where: {
+      voidedAt: null,
       paidOn: { gte: fromDate, lte: toDate },
       installment: { customerCase: { customer: visibility } },
     },
@@ -112,20 +113,33 @@ async function readRefundedAmount(
   visibility: Prisma.CustomerWhereInput,
   period: { gte: Date; lte: Date },
 ): Promise<number> {
-  const [caseRefunds, paymentRefunds] = await Promise.all([
+  const [caseRefunds, paymentRefunds, previousRefunds] = await Promise.all([
     prisma.customerCase.aggregate({
-      where: { refundCompletedOn: period, customer: visibility },
+      where: { refundCompletedOn: period, refundVoidedAt: null, customer: visibility },
       _sum: { refundedAmount: true },
     }),
     prisma.installmentRefund.aggregate({
       where: {
         refundedOn: period,
+        voidedAt: null,
         payment: { installment: { customerCase: { customer: visibility } } },
       },
       _sum: { amount: true },
     }),
+    prisma.customerContractCancellation.aggregate({
+      where: {
+        refundCompletedOn: period,
+        refundVoidedAt: null,
+        customerCase: { customer: visibility },
+      },
+      _sum: { refundedAmount: true },
+    }),
   ]);
-  return (caseRefunds._sum.refundedAmount ?? 0) + (paymentRefunds._sum.amount ?? 0);
+  return (
+    (caseRefunds._sum.refundedAmount ?? 0) +
+    (paymentRefunds._sum.amount ?? 0) +
+    (previousRefunds._sum.refundedAmount ?? 0)
+  );
 }
 
 async function readSchedule(
@@ -138,6 +152,7 @@ async function readSchedule(
   const upcomingEnd = addUtcDays(toDate, upcomingDaySpan);
   const rows = await prisma.customerInstallment.findMany({
     where: {
+      closedOn: null,
       promisedOn: { lte: upcomingEnd },
       customerCase: {
         customer: {

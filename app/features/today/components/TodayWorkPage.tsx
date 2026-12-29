@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router';
 import { Button } from '~/components/ui/button';
 import { Skeleton } from '~/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
+import { RetainerApprovalBanner } from '~/features/contracts/components/RetainerApprovalBanner';
 import { CustomerDetailDialog } from '~/features/customers/components/CustomerDetailDialog';
 import { TodayPeriodForm } from '~/features/today/components/TodayPeriodForm';
 import { TodayReminderSection } from '~/features/today/components/TodayReminderSection';
@@ -309,6 +310,7 @@ export function TodayWorkPage(): JSX.Element {
 
   return (
     <div className="grid gap-5">
+      <RetainerApprovalBanner />
       <section className={`${pageSurface} grid gap-4 p-5`}>
         <h2 className="text-sm font-medium text-foreground">조회 조건</h2>
         <TodayPeriodForm

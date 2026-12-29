@@ -1,4 +1,5 @@
 import { DEFAULT_STATUS_CODE, RETAINED_STATUS_CODE } from '~/features/catalog/defaults';
+import { ContractError, createFeeRequest } from '~/features/contracts/api/contractCore.server';
 import {
   catalogOptionRefSelect,
   findCompanyOption,
@@ -6,6 +7,10 @@ import {
   toOptionRef,
 } from '~/features/customers/api/customerCatalog.server';
 import { syncLatestNextContact } from '~/features/customers/api/customerConsultations.server';
+import {
+  lockCustomerContract,
+  readAllContractRefunds,
+} from '~/features/customers/api/customerContractLock.server';
 import { formatContactDate, parseContactDate } from '~/features/customers/api/customerDates.server';
 import { readTakenCustomerKeys } from '~/features/customers/api/customerIdentity.server';
 import { readCustomerInstallments } from '~/features/customers/api/customerInstallments.server';
@@ -899,6 +904,8 @@ export async function createCustomer(
   }
 }
 
+class CustomerStatusChangedError extends Error {}
+
 export async function updateCustomerProfile(
   request: Request,
   customerId: string,
@@ -947,10 +954,48 @@ export async function updateCustomerProfile(
     }
 
     await prisma.$transaction(async (tx) => {
+      await lockCustomerContract(tx, customer.id);
+      const latestCustomer = await tx.customer.findUnique({
+        where: { id: customer.id },
+        select: { statusId: true },
+      });
+      if (latestCustomer?.statusId !== customer.status.id) {
+        throw new CustomerStatusChangedError();
+      }
       const existingCase = await tx.customerCase.findUnique({
         where: { customerId: customer.id },
-        select: { caseType: { select: catalogOptionRefSelect } },
+        select: {
+          caseType: { select: catalogOptionRefSelect },
+          retainerFee: true,
+          contractedOn: true,
+          restoredOn: true,
+        },
       });
+      if (existingCase && submission.retainerFee !== null) {
+        const fee = submission.retainerFee.trim();
+        if (!/^\d+$/.test(fee) || Number(fee) > MAX_RETAIN_AMOUNT) {
+          throw new ContractError('총수임료는 0 이상 20억 원 이하의 정수로 입력하세요.');
+        }
+        if (Number(fee) !== existingCase.retainerFee) {
+          await createFeeRequest(tx, {
+            customerId: customer.id,
+            userId: actor.userId,
+            amount: Number(fee),
+            reason:
+              typeof submission.retainerChangeReason === 'string'
+                ? submission.retainerChangeReason
+                : '',
+            source: 'PROFILE',
+          });
+        }
+      }
+      if (
+        existingCase?.restoredOn &&
+        draft.contractedOn &&
+        existingCase.contractedOn.getTime() !== draft.contractedOn.getTime()
+      ) {
+        throw new ContractError('재수임한 고객의 최초 계약일은 변경할 수 없습니다.');
+      }
       await tx.customer.update({
         where: { id: customer.id },
         data: {
@@ -964,12 +1009,6 @@ export async function updateCustomerProfile(
         },
       });
       if (isCancelledStatus(customer.status.code)) {
-        if (draft.retainerFee !== null) {
-          await tx.customerCase.update({
-            where: { customerId: customer.id },
-            data: { retainerFee: draft.retainerFee },
-          });
-        }
         return;
       }
       if (existingCase) {
@@ -1013,6 +1052,21 @@ export async function updateCustomerProfile(
     });
     return { result: { status: 'ok', id: customer.id }, headers };
   } catch (error) {
+    if (error instanceof ContractError) {
+      return {
+        result: { status: 'invalid', fieldErrors: { retainerFee: error.message } },
+        headers,
+      };
+    }
+    if (error instanceof CustomerStatusChangedError) {
+      return {
+        result: {
+          status: 'invalid',
+          fieldErrors: { statusId: '상담 상태가 변경되었습니다. 다시 열고 수정하세요.' },
+        },
+        headers,
+      };
+    }
     if (isUniqueConflict(error)) {
       return { result: { status: 'duplicate' }, headers };
     }
@@ -1046,6 +1100,16 @@ export async function deleteCustomer(
       return { result: { status: 'not-found' }, headers };
     }
     await prisma.$transaction(async (tx) => {
+      await lockCustomerContract(tx, customer.id);
+      await tx.contractAudit.deleteMany({
+        where: { customerCase: { customerId: customer.id } },
+      });
+      await tx.retainerChangeRequest.deleteMany({
+        where: { customerCase: { customerId: customer.id } },
+      });
+      await tx.customerContractCancellation.deleteMany({
+        where: { customerCase: { customerId: customer.id } },
+      });
       await tx.installmentPlanMemo.deleteMany({
         where: { customerCase: { customerId: customer.id } },
       });
@@ -1174,11 +1238,12 @@ export async function readCustomer(
         headers,
       };
     }
-    const installments = await readCustomerInstallments(customer.id);
+    const installments = await readCustomerInstallments(customer.id, true);
     if (installments === null) {
       return { result: { status: 'failed' }, headers };
     }
     const netReceived = installments.reduce((sum, row) => sum + row.receivedAmount, 0);
+    const previousRefunds = await readAllContractRefunds(prisma, customer.id);
     return {
       result: {
         status: 'ok',
@@ -1187,7 +1252,7 @@ export async function readCustomer(
           caseType: toOptionRef(customerCase.caseType),
           contractedOn: formatContactDate(customerCase.contractedOn),
           retainerFee: customerCase.retainerFee,
-          remainingRetainer: Math.max(customerCase.retainerFee - netReceived, 0),
+          remainingRetainer: Math.max(customerCase.retainerFee - netReceived + previousRefunds, 0),
         },
       },
       headers,
@@ -1238,12 +1303,14 @@ export async function updateCustomerStatus(
       return { result: { status: 'locked' }, headers };
     }
 
-    const updated = await prisma.customer.update({
-      where: { id: customer.id },
+    const updated = await prisma.customer.updateMany({
+      where: { id: customer.id, statusId: customer.status.id },
       data: { statusId: target.id },
-      select: { status: { select: catalogOptionRefSelect } },
     });
-    return { result: { status: 'ok', customerStatus: toOptionRef(updated.status) }, headers };
+    if (updated.count !== 1) {
+      return { result: { status: 'locked' }, headers };
+    }
+    return { result: { status: 'ok', customerStatus: toOptionRef(target) }, headers };
   } catch (error) {
     if (isMissingRecord(error)) {
       return { result: { status: 'not-found' }, headers };

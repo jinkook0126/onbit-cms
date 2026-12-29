@@ -39,6 +39,7 @@ export default [
   route('api/receivables/:customerId/installments', 'routes/api.receivable-installments.ts'),
   route('api/receivables/:customerId/adjustment', 'routes/api.receivable-adjustment.ts'),
   route('api/receivables/:customerId/refund', 'routes/api.receivable-refund.ts'),
+  route('api/receivables/:customerId/restore', 'routes/api.receivable-restore.ts'),
   route(
     'api/receivables/:customerId/installments/:installmentId',
     'routes/api.receivable-installment.ts',
@@ -48,6 +49,9 @@ export default [
   route('api/receivables/:customerId', 'routes/api.receivable.ts'),
   route('api/receivables', 'routes/api.receivables.ts'),
   route('api/today', 'routes/api.today.ts'),
+  route('api/contracts/approvals', 'routes/api.retainer-approvals.ts'),
+  route('api/contracts/approvals/:requestId', 'routes/api.retainer-review.ts'),
+  route('api/customers/:customerId/contract', 'routes/api.customer-contract.ts'),
   route('api/sales', 'routes/api.sales.ts'),
   route('api/customers', 'routes/api.customers.ts'),
   route('api/customers/assignees', 'routes/api.customer-assignees.ts'),

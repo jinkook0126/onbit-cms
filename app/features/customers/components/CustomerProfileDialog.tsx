@@ -19,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '~/components/ui/select';
+import { Textarea } from '~/components/ui/textarea';
 import { CustomerNextContactField } from '~/features/customers/components/CustomerNextContactField';
 import { useCustomerProfileForm } from '~/features/customers/hooks/useCustomerProfileForm';
 import {
@@ -316,6 +317,26 @@ function CustomerProfileForm({
             id={`${idPrefix}-retainer-fee-error`}
             message={form.fieldErrors?.retainerFee}
           />
+          {form.retainerChangeRequired ? (
+            <>
+              <Label htmlFor={`${idPrefix}-retainer-change-reason`} className={fieldLabel}>
+                총수임료 변경 사유
+              </Label>
+              <Textarea
+                id={`${idPrefix}-retainer-change-reason`}
+                rows={2}
+                maxLength={500}
+                value={form.retainerChangeReason}
+                disabled={form.isSubmitting}
+                onChange={(event) => {
+                  form.changeRetainerChangeReason(event.currentTarget.value);
+                }}
+              />
+              <p className="text-xs text-muted-foreground">
+                회사 관리자가 승인하면 총수임료가 변경됩니다.
+              </p>
+            </>
+          ) : null}
         </div>
         {form.catalogError ? (
           <p className="text-sm text-destructive sm:col-span-2" role="alert">

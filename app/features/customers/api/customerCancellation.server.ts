@@ -1,9 +1,16 @@
 import { CANCELLED_STATUS_CODE } from '~/features/catalog/defaults';
 import {
+  closeUnpaidInstallments,
+  ContractError,
+  createFeeRequest,
+  writeContractAudit,
+} from '~/features/contracts/api/contractCore.server';
+import {
   findCompanyStatusByCode,
   toOptionRef,
 } from '~/features/customers/api/customerCatalog.server';
 import { syncLatestNextContact } from '~/features/customers/api/customerConsultations.server';
+import { lockCustomerContract } from '~/features/customers/api/customerContractLock.server';
 import { parseContactDate } from '~/features/customers/api/customerDates.server';
 import {
   readAccessibleCustomer,
@@ -114,6 +121,7 @@ export async function cancelCustomerContract(
     }
 
     const outcome = await prisma.$transaction(async (tx) => {
+      await lockCustomerContract(tx, customer.id);
       const customerCase = await tx.customerCase.findUnique({
         where: { customerId: customer.id },
         select: { id: true, cancelledOn: true },
@@ -131,17 +139,71 @@ export async function cancelCustomerContract(
       if (updated.count !== 1) {
         return { status: 'unavailable' } as const;
       }
+      const current = await tx.customerCase.findUniqueOrThrow({
+        where: { id: customerCase.id },
+        select: { retainerFee: true },
+      });
+      let requestedFee: number | null = null;
+      if (submission.retainerFee !== undefined && submission.retainerFee !== null) {
+        const value = submission.retainerFee;
+        let parsed = Number.NaN;
+        if (typeof value === 'number') {
+          parsed = value;
+        } else if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+          parsed = Number(value.trim());
+        }
+        if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > MAX_RETAIN_AMOUNT) {
+          throw new ContractError('변경할 총수임료는 0 이상 20억 원 이하의 정수로 입력하세요.');
+        }
+        if (parsed !== current.retainerFee) {
+          requestedFee = parsed;
+        }
+      }
       await tx.customerCase.update({
         where: { id: customerCase.id },
         data: {
           cancelledOn: draft.cancelledOn,
           cancelReason: draft.reason,
           expectedRefundAmount: draft.expectedRefundAmount,
+          refundVoidedAt: null,
+          refundDismissedAt: null,
         },
       });
-      await tx.customerInstallment.deleteMany({
-        where: { customerCaseId: customerCase.id, payments: { none: {} } },
+      const closedAmount = await closeUnpaidInstallments(
+        tx,
+        customerCase.id,
+        draft.cancelledOn,
+        '계약취소',
+      );
+      await writeContractAudit(tx, {
+        customerCaseId: customerCase.id,
+        action: 'CANCEL',
+        targetType: 'CONTRACT',
+        targetId: customerCase.id,
+        requestedById: actor.userId,
+        processedById: actor.userId,
+        beforeAmount: current.retainerFee,
+        afterAmount: current.retainerFee,
+        afterOn: draft.cancelledOn,
+        reason: draft.reason,
+        result: 'COMPLETED',
+        details: {
+          closedAmount,
+          expectedRefundAmount: draft.expectedRefundAmount,
+        },
       });
+      if (requestedFee !== null) {
+        await createFeeRequest(tx, {
+          customerId: customer.id,
+          userId: actor.userId,
+          amount: requestedFee,
+          reason:
+            typeof submission.retainerChangeReason === 'string'
+              ? submission.retainerChangeReason
+              : '',
+          source: 'CANCELLATION',
+        });
+      }
       await tx.consultation.create({
         data: {
           customerId: customer.id,
@@ -161,6 +223,12 @@ export async function cancelCustomerContract(
       headers,
     };
   } catch (error) {
+    if (error instanceof ContractError) {
+      return {
+        result: { status: 'invalid', fieldErrors: { retainerFee: error.message } },
+        headers,
+      };
+    }
     console.error('계약을 취소하지 못했습니다.', errorCodeLabel(error));
     return { result: { status: 'failed' }, headers };
   }

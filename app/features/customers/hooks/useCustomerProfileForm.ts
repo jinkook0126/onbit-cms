@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 
 import { DEFAULT_STATUS_CODE } from '~/features/catalog/defaults';
 import { useCatalogList } from '~/features/catalog/hooks/useCatalogList';
+import { contractQueryKeys } from '~/features/contracts/api/contractQuery';
 import {
   requestCustomerAssignees,
   requestCustomerCreate,
@@ -46,6 +47,9 @@ type CustomerProfileFormState = {
   statusLocked: boolean;
   retainFieldsEnabled: boolean;
   retainerFeeEnabled: boolean;
+  retainerChangeRequired: boolean;
+  retainerChangeReason: string;
+  changeRetainerChangeReason: (value: string) => void;
   assignees: UseQueryResult<CustomerAssigneeResponse>;
   sourceOptions: CatalogOptionRef[];
   statusOptions: CatalogOptionRef[];
@@ -139,13 +143,20 @@ export function useCustomerProfileForm(
   const retained = isRetainedStatus(
     statusOptions.find((option) => option.id === statusId)?.code ?? null,
   );
-  const retainerFeeEnabled = (retained && !hasCase) || isCancelledStatus(savedStatusCode);
+  const retainerFeeEnabled =
+    (retained && !hasCase) || isCancelledStatus(savedStatusCode) || (mode === 'edit' && hasCase);
+  const [retainerChangeReason, setRetainerChangeReason] = useState('');
+  const retainerChangeRequired =
+    mode === 'edit' &&
+    hasCase &&
+    retainerFee.trim() !== '' &&
+    Number(retainerFee) !== customer.retainerFee;
   const mutation = useMutation({
     mutationFn: (submission: CustomerProfileSubmission) =>
       mode === 'create' || customer === null
         ? requestCustomerCreate(submission)
         : requestCustomerProfileUpdate(customer.id, submission),
-    onSuccess: (response) => {
+    onSuccess: (response, variables) => {
       if (response.fieldErrors || response.formError) {
         return;
       }
@@ -169,7 +180,14 @@ export function useCustomerProfileForm(
         void queryClient.invalidateQueries({ queryKey: salesQueryKeys.all });
         void queryClient.invalidateQueries({ queryKey: todayQueryKeys.all });
       }
-      toast(mode === 'create' ? '상담 고객을 등록했습니다.' : '고객 정보를 수정했습니다.');
+      void queryClient.invalidateQueries({ queryKey: contractQueryKeys.all });
+      if (mode === 'create') {
+        toast('상담 고객을 등록했습니다.');
+      } else if (variables.retainerChangeReason !== undefined) {
+        toast('고객 정보를 수정하고 총수임료 변경 승인을 요청했습니다.');
+      } else {
+        toast('고객 정보를 수정했습니다.');
+      }
       onSaved();
     },
     onSettled: () => {
@@ -212,6 +230,7 @@ export function useCustomerProfileForm(
       firstProcessedOn: firstProcessedOn.trim() === '' ? null : firstProcessedOn,
       contractedOn: retained && contractedOn.trim() !== '' ? contractedOn : null,
       retainerFee: retainerFeeEnabled && retainerFee.trim() !== '' ? retainerFee : null,
+      ...(retainerChangeRequired ? { retainerChangeReason } : {}),
     });
   }
 
@@ -228,6 +247,9 @@ export function useCustomerProfileForm(
     statusLocked: isCancelledStatus(savedStatusCode),
     retainFieldsEnabled: retained,
     retainerFeeEnabled,
+    retainerChangeRequired,
+    retainerChangeReason,
+    changeRetainerChangeReason: setRetainerChangeReason,
     assignees,
     sourceOptions,
     statusOptions,
